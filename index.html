@@ -177,6 +177,16 @@ const PLYO = {
   Both: [["Alternate-leg bounds", "3 × 20 m"], ["J-curve runs", "3 runs"], ["Pop-ups, both events", "4 each"]]
 };
 const GROUP_NAME = { LJ: "Long Jump", HJ: "High Jump", Both: "Both" };
+// Speed records: [label, unit, lower is better]
+const SPEED = {
+  fly10: ["Flying 10", "s", true],
+  fly30: ["Flying 30", "s", true],
+  exchange: ["Exchange zone fly", "s", true],
+  drill50: ["50-second drill", "m", false],
+  drill60: ["60-second drill", "m", false]
+};
+const LOW_TESTS = ["fly", ...Object.keys(SPEED).filter(k => SPEED[k][2])];
+const fmtSpeed = (k, v) => v == null ? "—" : SPEED[k][1] === "s" ? Number(v).toFixed(2) + " s" : v + " m";
 
 // ---------- helpers ----------
 const LS = {
@@ -357,6 +367,9 @@ function viewJumps() {
     <label>Sprint<select id="sprintd"><option>10 m</option><option>20 m fly</option><option>30 m</option></select></label></div>
     <label style="margin-top:.6rem">Sprint time (seconds)<input type="number" id="sprintt" inputmode="decimal" step="0.01" min="0.8" max="10"></label>
     <p class="err" id="sperr"></p><button class="btn" type="button" id="spsave">Save</button></div>
+  <div class="card"><h3>Speed records</h3><p class="note">Times in seconds (lower is better). Drills in meters covered (more is better). Fill in only what you ran.</p>
+    <div class="grid2">${Object.entries(SPEED).map(([k, [label, unit]]) => `<label>${label} (${unit === "s" ? "sec" : "m"})<input type="number" id="s-${k}" inputmode="decimal" step="${unit === "s" ? "0.01" : "1"}" min="0"></label>`).join("")}</div>
+    <p class="err" id="srerr"></p><button class="btn" type="button" id="srsave">Save records</button></div>
   <div class="card"><h3>Testing day</h3><p class="note">Only on test weeks. Leave blank what you didn’t test.</p>
     <div class="grid2"><label>Vertical (in)<input type="number" id="t-vertical" inputmode="decimal" step="0.5"></label><label>20 m fly (sec)<input type="number" id="t-fly" inputmode="decimal" step="0.01"></label>
     <label>Broad jump (in)<input type="number" id="t-broad" inputmode="decimal" step="0.5"></label><label>Standing triple (in)<input type="number" id="t-triple" inputmode="decimal" step="0.5"></label></div>
@@ -364,7 +377,7 @@ function viewJumps() {
 }
 
 function best(id, kind) { const j = C.jumps.filter(x => x.athlete_id === id && x.kind === kind); return j.length ? Math.max(...j.map(x => Number(x.inches))) : null; }
-function bestTest(id, test) { const t = C.tests.filter(x => x.athlete_id === id && x.test === test); if (!t.length) return null; const v = t.map(x => Number(x.value)); return test === "fly" ? Math.min(...v) : Math.max(...v); }
+function bestTest(id, test) { const t = C.tests.filter(x => x.athlete_id === id && x.test === test); if (!t.length) return null; const v = t.map(x => Number(x.value)); return LOW_TESTS.includes(test) ? Math.min(...v) : Math.max(...v); }
 function viewProgress() {
   const a = me();
   const lifts = Object.keys(LIFTS).map(k => `<tr><td>${LIFTS[k]}</td><td>${a.maxes[k].method === "none" || !a.maxes[k].value ? "—" : a.maxes[k].method + " " + a.maxes[k].value}</td><td class="num">${trainingMax(a.maxes[k]) ?? "—"}</td></tr>`).join("");
@@ -380,6 +393,8 @@ function viewProgress() {
     <tr><td>Broad jump</td><td class="num">${ftin(bestTest(a.id, "broad"))}</td></tr>
     <tr><td>Standing triple</td><td class="num">${ftin(bestTest(a.id, "triple"))}</td></tr>
     <tr><td>20 m fly</td><td class="num">${fl != null ? fl + " s" : "—"}</td></tr></tbody></table></div>
+  <h2>Speed records</h2><div class="scroll"><table><thead><tr><th>Record</th><th class="num">Best</th></tr></thead><tbody>
+    ${Object.entries(SPEED).map(([k, [label]]) => `<tr><td>${label}</td><td class="num">${fmtSpeed(k, bestTest(a.id, k))}</td></tr>`).join("")}</tbody></table></div>
   <h2>Recent sets</h2>${hist.length ? `<div class="scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th class="num">Set</th><th class="num">lb × reps</th></tr></thead><tbody>${hist.map(l => `<tr><td>${l.log_date.slice(5)}</td><td>${esc(l.exercise)}</td><td class="num">${l.set_no}</td><td class="num">${l.weight_lb ?? "—"} × ${l.reps}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No sets yet. Save a set on the Today tab and it shows up here.</p>`}`;
 }
 
@@ -392,7 +407,8 @@ const METRICS = {
   vertical: ["Vertical", a => bestTest(a.id, "vertical"), v => v + " in", false],
   broad: ["Broad jump", a => bestTest(a.id, "broad"), ftin, false],
   triple: ["Standing triple", a => bestTest(a.id, "triple"), ftin, false],
-  fly: ["20 m fly", a => bestTest(a.id, "fly"), v => v + " s", true]
+  fly: ["20 m fly", a => bestTest(a.id, "fly"), v => v + " s", true],
+  ...Object.fromEntries(Object.entries(SPEED).map(([k, [label, , low]]) => [k, [label, a => bestTest(a.id, k), v => fmtSpeed(k, v), low]]))
 };
 function viewBoard() {
   const [label, get, fmt, low] = METRICS[board.metric];
@@ -428,6 +444,8 @@ function viewCoach() {
     ${C.roster.map(a => `<tr><td>${esc(a.name)}</td>${Object.keys(LIFTS).map(k => `<td><div class="row" style="flex-wrap:nowrap;gap:.3rem"><select data-mm="${a.id}|${k}" style="width:5.2rem" aria-label="${esc(a.name)} ${LIFTS[k]} test type">${["3RM", "5RM", "1RM", "none"].map(o => `<option ${a.maxes[k].method === o ? "selected" : ""}>${o}</option>`).join("")}</select><input type="number" data-mv="${a.id}|${k}" value="${a.maxes[k].value || ""}" style="width:4.8rem" aria-label="${esc(a.name)} ${LIFTS[k]} pounds"></div></td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
   <details class="card"><summary>Jump board</summary><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th><th class="num">Best LJ</th><th class="num">Best HJ</th><th class="num">Last jump</th></tr></thead><tbody>
     ${C.roster.map(a => { const j = C.jumps.filter(x => x.athlete_id === a.id).sort((x, y) => y.jump_date.localeCompare(x.jump_date))[0]; return `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td><td class="num">${ftin(best(a.id, "LJ"))}</td><td class="num">${ftin(best(a.id, "HJ"))}</td><td class="num">${j ? j.jump_date.slice(5) : "—"}</td></tr>`; }).join("")}</tbody></table></div></details>
+  <details class="card"><summary>Speed records</summary><p class="note">Each athlete’s best. Times: lowest. Drills: most meters.</p><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th>${Object.values(SPEED).map(([l]) => `<th class="num">${l}</th>`).join("")}</tr></thead><tbody>
+    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(SPEED).map(k => `<td class="num">${fmtSpeed(k, bestTest(a.id, k))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
   <details class="card" ${C.roster.length ? "" : "open"}><summary>Roster</summary><p class="note">Event group decides which jump workout an athlete sees. Duplicate names are blocked; use a last initial to tell athletes apart.</p>
     ${C.roster.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th><th>Grade</th><th>Event group</th><th></th></tr></thead><tbody>
     ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${a.grade ?? "—"}</td><td><select data-grp="${a.id}" aria-label="${esc(a.name)} event group">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}" ${a.group === k ? "selected" : ""}>${l}</option>`).join("")}</select></td><td><button class="btn ghost small" type="button" data-hide="${a.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : ""}
@@ -505,6 +523,14 @@ document.addEventListener("click", async e => {
     const { error } = await db.from("jl_speed").insert({ athlete_id: myId, log_date: today(), contacts: val("contacts") ? Number(val("contacts")) : null, sprint: val("sprintt") ? val("sprintd") : null, seconds: val("sprintt") ? Number(val("sprintt")) : null });
     t.disabled = false; if (error) return failed(error);
     render(); toast("Saved"); return;
+  }
+  if (t.id === "srsave") {
+    const rows = Object.keys(SPEED).filter(k => val("s-" + k)).map(k => ({ athlete_id: myId, test_date: today(), test: k, value: Number(val("s-" + k)) }));
+    if (!rows.length) return err("srerr", "Enter at least one time or distance.");
+    if (rows.some(r => !(r.value > 0))) return err("srerr", "Times and distances must be more than 0.");
+    t.disabled = true; const { error } = await db.from("jl_tests").insert(rows); t.disabled = false;
+    if (error) return failed(error);
+    C.tests.push(...rows); render(); toast(rows.length + " record" + (rows.length > 1 ? "s" : "") + " saved"); return;
   }
   if (t.id === "tsave") {
     const rows = ["vertical", "fly", "broad", "triple"].filter(k => val("t-" + k)).map(k => ({ athlete_id: myId, test_date: today(), test: k, value: Number(val("t-" + k)) }));
