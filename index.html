@@ -106,6 +106,29 @@ nav.tabs button[aria-current="page"] { color: var(--ink); border-top-color: var(
 .swatch { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: center; }
 .swatch input[type=color] { width: 3rem; height: 2.4rem; padding: .15rem; }
 @media (max-width: 380px) { .grid3 { grid-template-columns: 1fr 1fr; } }
+/* Announcement */
+.ann { border: 0; border-left: 6px solid var(--primary); background: var(--accent); color: var(--on-accent); }
+.ann .lbl { font: 700 .8rem/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--primary) 55%, white); margin-bottom: .35rem; }
+.ann .msg { font-size: 1.08rem; font-weight: 600; white-space: pre-line; margin: 0; }
+.ann .when { font-size: .8rem; opacity: .7; margin: .4rem 0 0; }
+textarea { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: .5rem .6rem; width: 100%; min-height: 5rem; resize: vertical; }
+/* Charts */
+:root { --chart: var(--primary); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --chart: color-mix(in srgb, var(--primary) 62%, white); } }
+:root[data-theme="dark"] { --chart: color-mix(in srgb, var(--primary) 62%, white); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font: 11px var(--body); }
+.chart .line { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area { fill: var(--chart); opacity: .1; }
+.chart .dot { fill: var(--chart); stroke: var(--surface); stroke-width: 2; }
+.chart .dot.prdot { stroke: var(--ink); stroke-width: 2; }
+.chart .lbl { fill: var(--ink); font: 700 12px var(--body); }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit:hover + .dot, .chart .hit:focus + .dot { r: 6; }
+.chart-tip { min-height: 1.4em; font-weight: 600; font-size: .92rem; margin: .3rem 0 0; }
+.legend-pr { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; color: var(--muted); }
+.legend-pr svg { width: 14px; height: 14px; }
 /* PR badge + celebration */
 .pr { display: inline-flex; align-items: center; gap: .15rem; margin-left: .4rem; padding: .05rem .45rem; border-radius: 4px; vertical-align: middle;
   font: 700 .82rem/1.3 var(--head); letter-spacing: .06em; color: #fff; white-space: nowrap;
@@ -255,9 +278,11 @@ let tab = "today";
 let board = { metric: "squat", group: "all", grade: "all" };
 let refreshedAt = null;
 let fix = { who: "all", kind: "all", open: false };
+let meetForm = { name: "", date: "", event: "LJ", grp: "all", open: false };
+let chartCat = null;
 const C = {
   settings: { app_name: "Jumps Lab", school: "Duncan", mascot: "Demons", primary_color: "#C8102E", accent_color: "#000000", week: 1 },
-  roster: [], checkins: [], jumps: [], tests: [], mySets: [], recent: [], maxLog: []
+  roster: [], checkins: [], jumps: [], tests: [], mySets: [], recent: [], maxLog: [], meets: []
 };
 const me = () => C.roster.find(a => a.id === myId);
 const nameOf = id => (C.roster.find(a => a.id === id) || {}).name || "Removed athlete";
@@ -291,17 +316,20 @@ async function loadSettings() {
 }
 async function refresh() {
   if (!(codeOk || isCoach)) return;
-  const [r, ch, j, t] = await Promise.all([
+  await loadSettings();
+  const [r, ch, j, t, mt] = await Promise.all([
     db.from("jl_roster").select("*").eq("active", true).order("name"),
     db.from("jl_checkins").select("athlete_id,check_date").gte("check_date", today(-6)),
     db.from("jl_jumps").select("athlete_id,jump_date,kind,inches,attempts,created_at"),
-    db.from("jl_tests").select("athlete_id,test_date,test,value,created_at")
+    db.from("jl_tests").select("athlete_id,test_date,test,value,created_at"),
+    db.from("jl_meets").select("id,athlete_id,meet_date,meet_name,event,mark,place,created_at")
   ]);
   const err = [r, ch, j, t].find(x => x.error);
   if (err) { loadError = "Couldn’t load team data. Check your connection and refresh."; console.warn(err.error); return; }
   loadError = "";
   C.roster = r.data.map(toAthlete);
   C.checkins = ch.data; C.jumps = j.data; C.tests = t.data;
+  C.meets = mt.error ? [] : mt.data; if (mt.error) console.warn("Meet results not set up yet", mt.error);
   if (myId && !me()) { myId = null; LS.set("jl-me", null); }
   if (myId) {
     const s = await db.from("jl_sets").select("*").eq("athlete_id", myId).order("created_at", { ascending: false }).limit(80);
@@ -322,8 +350,9 @@ async function loadRecent() {
     q("jl_checkins", "id,athlete_id,check_date,created_at", "check_date")
   ]);
   const R = [];
-  (ts.data || []).forEach(r => { const [l, u] = TEST_NAME[r.test] || [r.test, ""]; R.push({ table: "jl_tests", kind: "tests", id: r.id, who: r.athlete_id, date: r.test_date, at: r.created_at, what: l, unit: u, value: Number(r.value), edit: "num" }); });
-  (js.data || []).forEach(r => R.push({ table: "jl_jumps", kind: "jumps", id: r.id, who: r.athlete_id, date: r.jump_date, at: r.created_at, what: r.kind === "LJ" ? "Long jump" : "High jump" + (r.attempts ? " (" + r.attempts + ")" : ""), value: Number(r.inches), edit: "ftin" }));
+  (ts.data || []).forEach(r => { const [l, u] = TEST_NAME[r.test] || [r.test, ""]; R.push({ table: "jl_tests", kind: "tests", id: r.id, who: r.athlete_id, date: r.test_date, at: r.created_at, what: l, unit: u, value: Number(r.value), edit: "num", field: "value" }); });
+  C.meets.filter(m => m.meet_date >= since).forEach(m => { const [l, u] = MEET_EVENTS[m.event] || [m.event, ""]; R.push({ table: "jl_meets", kind: "meets", id: m.id, who: m.athlete_id, date: m.meet_date, at: m.created_at, what: l + " · " + m.meet_name + (m.place ? " (" + m.place + ")" : ""), unit: u, value: Number(m.mark), edit: u === "ftin" ? "ftin" : "num", field: "mark" }); });
+  (js.data || []).forEach(r => R.push({ table: "jl_jumps", kind: "jumps", id: r.id, who: r.athlete_id, date: r.jump_date, at: r.created_at, what: r.kind === "LJ" ? "Long jump" : "High jump" + (r.attempts ? " (" + r.attempts + ")" : ""), value: Number(r.inches), edit: "ftin", field: "inches" }));
   (ss.data || []).forEach(r => R.push({ table: "jl_sets", kind: "sets", id: r.id, who: r.athlete_id, date: r.log_date, at: r.created_at, what: r.exercise + ", set " + r.set_no, shown: (r.weight_lb ?? "—") + " lb × " + r.reps }));
   (sp.data || []).forEach(r => R.push({ table: "jl_speed", kind: "speed", id: r.id, who: r.athlete_id, date: r.log_date, at: r.created_at, what: "Plyos & sprints", shown: [r.contacts != null ? r.contacts + " contacts" : "", r.seconds != null ? (r.sprint || "") + " " + r.seconds + " s" : ""].filter(Boolean).join(" · ") }));
   (ch.data || []).forEach(r => R.push({ table: "jl_checkins", kind: "checkins", id: r.id, who: r.athlete_id, date: r.check_date, at: r.created_at, what: "Check-in", shown: "✓" }));
@@ -362,6 +391,10 @@ function render() {
 }
 function go(t) { tab = t; render(); window.scrollTo(0, 0); }
 
+function annBanner() {
+  const s = C.settings; if (!s.announcement || !s.announcement.trim()) return "";
+  return `<div class="card ann" role="note"><div class="lbl">From Coach</div><p class="msg">${esc(s.announcement)}</p>${s.announcement_at ? `<p class="when">Posted ${new Date(s.announcement_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</p>` : ""}</div>`;
+}
 function codeScreen() {
   return `<h1>Team code</h1><p class="muted">Ask your coach for the team code. You only enter it once on this phone.</p>
   <div class="card coach-form"><label>Team code<input id="code" autocomplete="off" autocapitalize="off" value="${esc(code)}"></label>
@@ -383,7 +416,7 @@ function checkedToday(id) { return C.checkins.some(c => c.athlete_id === id && c
 function savedSet(ex, n) { return C.mySets.find(l => l.log_date === today() && l.exercise === ex && l.set_no === n); }
 function viewToday() {
   const a = me(); const D = DAYS[day];
-  let h = `<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
+  let h = `${annBanner()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
   <p class="muted">Week ${C.settings.week} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
   <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
   <div class="seg" role="group" aria-label="Workout day" style="margin-bottom:1rem">${Object.keys(DAYS).map(k => `<button type="button" data-day="${k}" aria-pressed="${k === day}">Day ${k}</button>`).join("")}</div>
@@ -411,7 +444,7 @@ function viewToday() {
 
 function viewJumps() {
   const a = me(); const lj = a.group === "LJ" || a.group === "Both", hj = a.group === "HJ" || a.group === "Both";
-  return `<h1>Jumps & speed</h1><p class="muted">Log what you did today. Your coach sees it on the Jump Board.</p>
+  return `${annBanner()}<h1>Jumps & speed</h1><p class="muted">Log what you did today. Your coach sees it on the Jump Board.</p>
   ${lj ? `<div class="card"><h3>Long jump</h3><p class="note">Measured distance.</p>
     <div class="grid3"><label>Feet<input type="number" id="ljft" inputmode="numeric" min="0" max="30"></label><label>Inches<input type="number" id="ljin" inputmode="decimal" min="0" max="11.75" step="0.25"></label><label>Approach steps<input type="number" id="ljst" inputmode="numeric" min="2" max="24"></label></div>
     <p class="err" id="ljerr"></p><button class="btn" type="button" id="ljsave">Save jump</button></div>` : ""}
@@ -458,15 +491,25 @@ function viewProgress() {
     <tr><td>20 m fly${prBadge(a.id, "fly")}</td><td class="num">${fl != null ? fl + " s" : "—"}</td></tr></tbody></table></div>
   <h2>Speed records</h2><div class="scroll"><table><thead><tr><th>Record</th><th class="num">Best</th></tr></thead><tbody>
     ${Object.entries(SPEED).map(([k, [label]]) => `<tr><td>${label}${prBadge(a.id, k)}</td><td class="num">${fmtSpeed(k, bestTest(a.id, k))}</td></tr>`).join("")}</tbody></table></div>
+  ${meetBlock(a)}
+  ${chartBlock(a)}
   <h2>Recent sets</h2>${hist.length ? `<div class="scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th class="num">Set</th><th class="num">lb × reps</th></tr></thead><tbody>${hist.map(l => `<tr><td>${l.log_date.slice(5)}</td><td>${esc(l.exercise)}</td><td class="num">${l.set_no}</td><td class="num">${l.weight_lb ?? "—"} × ${l.reps}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No sets yet. Save a set on the Today tab and it shows up here.</p>`}`;
 }
+
+// ---------- Meets ----------
+const MEET_EVENTS = {
+  LJ: ["Long jump", "ftin", false], TJ: ["Triple jump", "ftin", false], HJ: ["High jump", "ftin", false],
+  m100: ["100 m", "s", true], m200: ["200 m", "s", true], m400: ["400 m", "s", true]
+};
+const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 // ---------- PRs ----------
 const PR_DAYS = 7;
 const CAT = {
   LJ: ["Long jump", "ftin", false], HJ: ["High jump", "ftin", false],
   vertical: ["Vertical", "in", false], broad: ["Broad jump", "ftin", false], triple: ["Standing triple", "ftin", false], fly: ["20 m fly", "s", true],
-  ...Object.fromEntries(Object.entries(SPEED).map(([k, [l, u, low]]) => [k, [l, u, low]]))
+  ...Object.fromEntries(Object.entries(SPEED).map(([k, [l, u, low]]) => [k, [l, u, low]])),
+  ...Object.fromEntries(Object.entries(MEET_EVENTS).map(([k, [l, u, low]]) => ["meet_" + k, [l + " (meet)", u, low]]))
 };
 const fmtCat = (c, v) => { const u = CAT[c][1]; return v == null ? "—" : u === "ftin" ? ftin(v) : u === "s" ? Number(v).toFixed(2) + " s" : u === "m" ? v + " m" : u === "lb" ? v + " lb" : v + " in"; };
 function gainText(c, prev, v) {
@@ -477,6 +520,9 @@ function gainText(c, prev, v) {
   return "+" + Math.round(d * 4) / 4 + " in";
 }
 function entriesFor(id, c) {
+  if (c.startsWith("meet_")) { const ev = c.slice(5);
+    return C.meets.filter(x => x.athlete_id === id && x.event === ev).map(x => ({ d: x.meet_date, at: x.created_at || "", v: Number(x.mark), meet: x.meet_name, place: x.place }))
+      .sort((a, b) => a.d.localeCompare(b.d) || String(a.at).localeCompare(String(b.at))); }
   const list = (c === "LJ" || c === "HJ")
     ? C.jumps.filter(x => x.athlete_id === id && x.kind === c).map(x => ({ d: x.jump_date, at: x.created_at || "", v: Number(x.inches) }))
     : C.tests.filter(x => x.athlete_id === id && x.test === c).map(x => ({ d: x.test_date, at: x.created_at || "", v: Number(x.value) }));
@@ -492,6 +538,7 @@ function recentPR(id, c) {
   return last && last.d >= today(-(PR_DAYS - 1)) ? last : null;
 }
 const prBadge = (id, c) => recentPR(id, c) ? `<span class="pr" title="New PR this week">PR</span>` : "";
+function bestOf(id, c) { const es = entriesFor(id, c); if (!es.length) return null; const v = es.map(e => e.v); return CAT[c][2] ? Math.min(...v) : Math.max(...v); }
 const anyPR = id => Object.keys(CAT).some(c => recentPR(id, c));
 function weekPRs() {
   const out = [];
@@ -531,6 +578,65 @@ function celebrateMax(name, lift, oldTm, newTm) {
   delete CAT.__max;
 }
 
+function meetBlock(a) {
+  const evs = Object.keys(MEET_EVENTS).filter(k => entriesFor(a.id, "meet_" + k).length);
+  if (!evs.length) return `<h2>Meet results</h2><p class="muted">No meet marks yet. Your coach enters them after each meet.</p>`;
+  const recent = C.meets.filter(m => m.athlete_id === a.id).sort((x, y) => y.meet_date.localeCompare(x.meet_date) || String(y.created_at).localeCompare(String(x.created_at))).slice(0, 8);
+  return `<h2>Meet results</h2><div class="scroll"><table><thead><tr><th>Event</th><th class="num">Meet best</th></tr></thead><tbody>
+    ${evs.map(k => `<tr><td>${MEET_EVENTS[k][0]}${prBadge(a.id, "meet_" + k)}</td><td class="num">${fmtCat("meet_" + k, bestOf(a.id, "meet_" + k))}</td></tr>`).join("")}</tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>Meet</th><th>Event</th><th class="num">Mark</th><th class="num">Place</th></tr></thead><tbody>
+    ${recent.map(m => `<tr><td>${fmtDate(m.meet_date)}</td><td>${esc(m.meet_name)}</td><td>${MEET_EVENTS[m.event] ? MEET_EVENTS[m.event][0] : m.event}</td><td class="num">${fmtCat("meet_" + m.event, Number(m.mark))}</td><td class="num">${m.place ?? "—"}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+// ---------- Progress chart ----------
+function niceTicks(lo, hi, n = 4) {
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag;
+  const t0 = Math.floor(lo / step) * step, out = [];
+  for (let v = t0; v <= hi + step * 0.001; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  if (out[out.length - 1] < hi) out.push(Math.round((out[out.length - 1] + step) * 1e6) / 1e6);
+  return out;
+}
+function tickLabel(c, v) { const u = CAT[c][1]; return u === "ftin" ? Math.floor(v / 12) + "′" + (Math.round(v % 12) ? Math.round(v % 12) + "″" : "") : u === "s" ? Number(v).toFixed(2) : String(v); }
+function chartBlock(a) {
+  const cats = Object.keys(CAT).filter(c => !c.startsWith("__") && entriesFor(a.id, c).length);
+  if (!cats.length) return `<h2>Progress chart</h2><p class="muted">Log a jump, time or test result and your progress shows here.</p>`;
+  const withTwo = cats.filter(c => new Set(entriesFor(a.id, c).map(e => e.d)).size >= 2);
+  if (!chartCat || !cats.includes(chartCat)) chartCat = (withTwo[0] || cats[0]);
+  const c = chartCat, low = CAT[c][2];
+  // best mark per day
+  const byDay = {}; entriesFor(a.id, c).forEach(e => { const b = byDay[e.d]; if (b == null || (low ? e.v < b : e.v > b)) byDay[e.d] = e.v; });
+  const pts = Object.entries(byDay).sort((x, y) => x[0].localeCompare(y[0])).map(([d, v]) => ({ d, v }));
+  let run = null; pts.forEach((p, i) => { p.pr = i > 0 && (low ? p.v < run : p.v > run); if (run == null || (low ? p.v < run : p.v > run)) run = p.v; });
+  const sel = `<label style="max-width:20rem">Event<select id="chart-cat">${cats.map(k => `<option value="${k}" ${k === c ? "selected" : ""}>${CAT[k][0]}</option>`).join("")}</select></label>`;
+  if (pts.length < 2) return `<h2>Progress chart</h2><div class="card">${sel}<p class="muted" style="margin:.8rem 0 0">One day logged so far (${fmtCat(c, pts[0].v)} on ${fmtDate(pts[0].d)}). Log another day to see the line.</p></div>`;
+  const W = 340, H = 190, L = 46, R = 14, T = 18, B = 26;
+  const vals = pts.map(p => p.v), ticks = niceTicks(Math.min(...vals), Math.max(...vals));
+  const yLo = ticks[0], yHi = ticks[ticks.length - 1];
+  // times: faster = higher on the chart
+  const y = v => low ? T + (v - yLo) / (yHi - yLo) * (H - T - B) : H - B - (v - yLo) / (yHi - yLo) * (H - T - B);
+  const t0 = new Date(pts[0].d).getTime(), t1 = new Date(pts[pts.length - 1].d).getTime();
+  const x = d => L + (t1 === t0 ? 0.5 : (new Date(d).getTime() - t0) / (t1 - t0)) * (W - L - R);
+  const path = pts.map((p, i) => (i ? "L" : "M") + x(p.d).toFixed(1) + " " + y(p.v).toFixed(1)).join(" ");
+  const base = low ? T : H - B;
+  const area = path + ` L${x(pts[pts.length - 1].d).toFixed(1)} ${base} L${x(pts[0].d).toFixed(1)} ${base} Z`;
+  const last = pts[pts.length - 1];
+  const tipOf = p => fmtDate(p.d) + ": " + fmtCat(c, p.v) + (p.pr ? " · PR" : "");
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${CAT[c][0]} over time, ${pts.length} days, best ${fmtCat(c, bestOf(a.id, c))}">
+    ${ticks.map(t => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="axis" x="${L - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${tickLabel(c, t)}</text>`).join("")}
+    <text class="axis" x="${L}" y="${H - 6}">${fmtDate(pts[0].d)}</text><text class="axis" x="${W - R}" y="${H - 6}" text-anchor="end">${fmtDate(last.d)}</text>
+    <path class="area" d="${area}"/><path class="line" d="${path}"/>
+    ${pts.map(p => `<circle class="hit" r="13" cx="${x(p.d).toFixed(1)}" cy="${y(p.v).toFixed(1)}" tabindex="0" role="button" data-pt="${esc(tipOf(p))}" onmouseenter="document.getElementById('chart-tip').textContent=this.dataset.pt" onfocus="document.getElementById('chart-tip').textContent=this.dataset.pt" onclick="document.getElementById('chart-tip').textContent=this.dataset.pt"><title>${esc(tipOf(p))}</title></circle><circle class="dot${p.pr ? " prdot" : ""}" r="${p.pr ? 5.5 : 4}" cx="${x(p.d).toFixed(1)}" cy="${y(p.v).toFixed(1)}" pointer-events="none"/>`).join("")}
+    <text class="lbl" x="${Math.min(x(last.d), W - R).toFixed(1)}" y="${(low ? y(last.v) + 18 : y(last.v) - 9).toFixed(1)}" text-anchor="end">${fmtCat(c, last.v)}</text>
+  </svg>`;
+  return `<h2>Progress chart</h2><div class="card chart">${sel}
+    <p class="note" style="margin-top:.6rem">${CAT[c][0]}, best mark each day.${low ? " Faster times sit higher." : ""}</p>
+    ${svg}
+    <div class="row spread"><p class="chart-tip" id="chart-tip">Tap a dot to see the mark.</p><span class="legend-pr"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="var(--chart)" stroke="var(--ink)" stroke-width="2"/></svg>PR</span></div>
+    <details><summary class="muted small" style="cursor:pointer">Show as a table</summary><div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Date</th><th class="num">Mark</th></tr></thead><tbody>${pts.slice().reverse().map(p => `<tr><td>${fmtDate(p.d)}</td><td class="num">${fmtCat(c, p.v)}${p.pr ? `<span class="pr">PR</span>` : ""}</td></tr>`).join("")}</tbody></table></div></details></div>`;
+}
+
 const METRICS = {
   squat: ["Squat training max", a => trainingMax(a.maxes.squat), v => v + " lb", false],
   bench: ["Bench training max", a => trainingMax(a.maxes.bench), v => v + " lb", false],
@@ -543,7 +649,8 @@ const METRICS = {
   fly: ["20 m fly", a => bestTest(a.id, "fly"), v => v + " s", true],
   ...Object.fromEntries(Object.entries(SPEED).map(([k, [label, , low]]) => [k, [label, a => bestTest(a.id, k), v => fmtSpeed(k, v), low]]))
 };
-const METRIC_CAT = { lj: "LJ", hj: "HJ", vertical: "vertical", broad: "broad", triple: "triple", fly: "fly", ...Object.fromEntries(Object.keys(SPEED).map(k => [k, k])) };
+Object.entries(MEET_EVENTS).forEach(([k, [l, , low]]) => { METRICS["meet_" + k] = ["Meet: " + l, a => bestOf(a.id, "meet_" + k), v => fmtCat("meet_" + k, v), low]; });
+const METRIC_CAT = { lj: "LJ", hj: "HJ", vertical: "vertical", broad: "broad", triple: "triple", fly: "fly", ...Object.fromEntries(Object.keys(SPEED).map(k => [k, k])), ...Object.fromEntries(Object.keys(MEET_EVENTS).map(k => ["meet_" + k, "meet_" + k])) };
 function prStrip() {
   const list = weekPRs();
   if (!list.length) return "";
@@ -568,7 +675,23 @@ function coachSignIn() {
   <label>Password<input type="password" id="cpass" autocomplete="current-password"></label>
   <p class="err" id="cerr"></p><button class="btn big" type="button" id="csignin">Sign in</button></div>`;
 }
-const FIX_KINDS = [["all", "Everything"], ["tests", "Speed records & tests"], ["jumps", "Jumps"], ["sets", "Lift sets"], ["speed", "Plyos & sprints"], ["checkins", "Check-ins"]];
+function meetSection() {
+  const ev = meetForm.event, [evName, unit] = MEET_EVENTS[ev];
+  const ftinEv = unit === "ftin";
+  return `<details class="card" id="meetbox" ${meetForm.open ? "open" : ""}><summary>Meet results</summary><p class="note">Pick the meet and event, enter marks for anyone who competed, then save once. Place is optional. A better mark than an athlete’s earlier meet best is a PR.</p>
+    <div class="grid2" style="margin-bottom:.7rem"><label>Meet name<input id="mt-name" value="${esc(meetForm.name)}" placeholder="Example: Lawton Invitational" maxlength="80"></label>
+    <label>Date<input type="date" id="mt-date" value="${meetForm.date || today()}" max="${today()}"></label>
+    <label>Event<select id="mt-event">${Object.entries(MEET_EVENTS).map(([k, [l]]) => `<option value="${k}" ${k === ev ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label>Show<select id="mt-grp">${[["all", "Everyone"], ...Object.entries(GROUP_NAME)].map(([k, l]) => `<option value="${k}" ${k === meetForm.grp ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    ${C.roster.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th><th>${evName} ${ftinEv ? "(ft, in)" : "(sec)"}</th><th>Place</th><th class="num">Meet best</th></tr></thead><tbody>
+    ${C.roster.filter(a => meetForm.grp === "all" || a.group === meetForm.grp).map(a => `<tr><td>${esc(a.name)}</td><td><div class="row" style="flex-wrap:nowrap;gap:.3rem">${ftinEv
+      ? `<input type="number" inputmode="numeric" min="0" max="60" data-mtft="${a.id}" style="width:3.8rem" aria-label="${esc(a.name)} feet"><input type="number" inputmode="decimal" min="0" max="11.75" step="0.25" data-mtin="${a.id}" style="width:4.4rem" aria-label="${esc(a.name)} inches">`
+      : `<input type="number" inputmode="decimal" min="0" step="0.01" data-mts="${a.id}" style="width:5.5rem" aria-label="${esc(a.name)} time in seconds">`}</div></td>
+      <td><input type="number" inputmode="numeric" min="1" max="99" data-mtp="${a.id}" style="width:4rem" aria-label="${esc(a.name)} place"></td>
+      <td class="num">${fmtCat("meet_" + ev, bestOf(a.id, "meet_" + ev))}</td></tr>`).join("")}</tbody></table></div>
+    <p class="err" id="mterr"></p><button class="btn" type="button" id="mtsave">Save meet results</button>` : `<p class="muted">Add athletes in the Roster section first.</p>`}</details>`;
+}
+const FIX_KINDS = [["all", "Everything"], ["tests", "Speed records & tests"], ["jumps", "Jumps"], ["sets", "Lift sets"], ["speed", "Plyos & sprints"], ["meets", "Meet results"], ["checkins", "Check-ins"]];
 function fixSection() {
   const rows = C.recent.filter(r => (fix.who === "all" || r.who === fix.who) && (fix.kind === "all" || r.kind === fix.kind) && C.roster.some(a => a.id === r.who));
   const shown = rows.slice(0, 60);
@@ -590,6 +713,11 @@ function viewCoach() {
   const s = C.settings;
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Current week <input type="number" id="week" min="1" max="20" value="${s.week}" style="width:4.5rem;display:inline-block" aria-label="Current week"></p>
+  <details class="card" open><summary>Announcement</summary><p class="note">Shows at the top of every athlete’s Today and Jumps pages until you clear it.</p>
+    <textarea id="ann-text" maxlength="400" placeholder="Example: Bus leaves 2:45 Friday. Bring spikes.">${esc(s.announcement || "")}</textarea>
+    <div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="ann-post">Post announcement</button><button class="btn ghost" type="button" id="ann-clear">Clear</button>
+    <span class="muted small">${s.announcement && s.announcement_at ? "Live since " + new Date(s.announcement_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Nothing posted"}</span></div></details>
+  ${meetSection()}
   <details class="card" open><summary>Record times</summary><p class="note">Enter times for the whole team, then save once. Times in seconds; drills in meters. Leave blank for anyone who didn’t run.</p>
     <div class="grid2" style="margin-bottom:.8rem"><label>Date<input type="date" id="rt-date" value="${today()}" max="${today()}"></label>
     <label>Show<select id="rt-grp">${[["all", "Everyone"], ...Object.entries(GROUP_NAME)].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
@@ -707,11 +835,11 @@ document.addEventListener("click", async e => {
     if (r.edit === "num") {
       const v = Number(document.querySelector(`[data-fixv="${key}"]`).value);
       if (!(v > 0)) { toast("Enter a number more than 0"); return; }
-      change = { value: v };
+      change = { [r.field]: v };
     } else {
       const ft = Number(document.querySelector(`[data-fixft="${key}"]`).value || 0), inch = Number(document.querySelector(`[data-fixin="${key}"]`).value || 0);
       if (!(ft * 12 + inch > 0) || inch >= 12) { toast("Check the feet and inches"); return; }
-      change = { inches: ft * 12 + inch };
+      change = { [r.field]: ft * 12 + inch };
     }
     t.disabled = true;
     const { data, error } = await db.from(table).update(change).eq("id", r.id).select("id");
@@ -731,6 +859,40 @@ document.addEventListener("click", async e => {
     a.maxes[k] = { method: m, value: lb }; render();
     if (oldTm && tm > oldTm) celebrateMax(a.name, k, oldTm, tm); else toast("Saved: " + LIFTS[k] + " training max " + tm + " lb"); return;
   }
+  if (t.id === "ann-post" || t.id === "ann-clear") {
+    const text = t.id === "ann-clear" ? "" : val("ann-text").trim();
+    if (t.id === "ann-post" && !text) return toast("Type a message first");
+    t.disabled = true;
+    const { error } = await db.from("jl_settings").update({ announcement: text, announcement_at: text ? new Date().toISOString() : null }).eq("id", 1);
+    t.disabled = false;
+    if (error) return failed(error);
+    C.settings.announcement = text; C.settings.announcement_at = text ? new Date().toISOString() : null; render(); toast(text ? "Announcement posted" : "Announcement cleared"); return;
+  }
+  if (t.id === "mtsave") {
+    const name = val("mt-name").trim(), date = val("mt-date") || today(), ev = meetForm.event, ftinEv = MEET_EVENTS[ev][1] === "ftin";
+    meetForm.name = name; meetForm.date = date;
+    if (!name) return err("mterr", "Enter the meet name.");
+    const rows = []; let bad = null;
+    C.roster.filter(a => meetForm.grp === "all" || a.group === meetForm.grp).forEach(a => {
+      let mark = null;
+      if (ftinEv) { const f = document.querySelector(`[data-mtft="${a.id}"]`).value, i = document.querySelector(`[data-mtin="${a.id}"]`).value;
+        if (f === "" && i === "") return; mark = Number(f || 0) * 12 + Number(i || 0); if (!(mark > 0) || Number(i || 0) >= 12) bad = a.name; }
+      else { const s = document.querySelector(`[data-mts="${a.id}"]`).value; if (s === "") return; mark = Number(s); if (!(mark > 0)) bad = a.name; }
+      const pl = document.querySelector(`[data-mtp="${a.id}"]`).value;
+      rows.push({ athlete_id: a.id, meet_date: date, meet_name: name, event: ev, mark, place: pl ? Number(pl) : null });
+    });
+    if (bad) return err("mterr", "Check the mark for " + bad + ".");
+    if (!rows.length) return err("mterr", "Enter at least one mark.");
+    t.disabled = true; t.textContent = "Saving…";
+    const { error } = await db.from("jl_meets").insert(rows);
+    t.disabled = false; t.textContent = "Save meet results";
+    if (error) return failed(error);
+    rows.forEach(r => r.created_at = new Date().toISOString());
+    const hits = findPRs(rows, r => "meet_" + r.event, r => r.mark);
+    C.meets.push(...rows); meetForm.open = true; if (isCoach) await loadRecent(); render();
+    hits.length ? celebrate(hits) : toast(rows.length + " result" + (rows.length > 1 ? "s" : "") + " saved"); return;
+  }
+  if (t.dataset.pt) { const tip = document.getElementById("chart-tip"); if (tip) tip.textContent = t.dataset.pt; return; }
   if (t.id === "rtsave") {
     const date = val("rt-date") || today();
     const inputs = [...document.querySelectorAll("[data-rt]")].filter(i => i.value !== "");
@@ -743,7 +905,7 @@ document.addEventListener("click", async e => {
     t.disabled = false; t.textContent = "Save all times";
     if (error) return failed(error);
     rows.forEach(r => r.created_at = new Date().toISOString()); const hits = findPRs(rows, r => r.test, r => r.value);
-    C.tests.push(...rows); render(); hits.length ? celebrate(hits) : toast(rows.length + " result" + (rows.length > 1 ? "s" : "") + " saved"); return;
+    C.tests.push(...rows); if (isCoach) await loadRecent(); render(); hits.length ? celebrate(hits) : toast(rows.length + " result" + (rows.length > 1 ? "s" : "") + " saved"); return;
   }
   if (t.id === "srsave") {
     const rows = Object.keys(SPEED).filter(k => val("s-" + k)).map(k => ({ athlete_id: myId, test_date: today(), test: k, value: Number(val("s-" + k)) }));
@@ -808,6 +970,8 @@ document.addEventListener("input", e => {
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "mx-method" || t.id === "mx-lift") { t.dispatchEvent(new Event("input", { bubbles: true })); return; }
+  if (t.id === "mt-event" || t.id === "mt-grp") { meetForm.name = val("mt-name"); meetForm.date = val("mt-date"); meetForm.event = val("mt-event"); meetForm.grp = val("mt-grp"); meetForm.open = true; render(); return; }
+  if (t.id === "chart-cat") { chartCat = t.value; render(); return; }
   if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
   if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
   if (TEAM_FIELDS[t.id] || t.id === "week") {
@@ -831,7 +995,7 @@ document.addEventListener("change", async e => {
   if (t.id === "bm" || t.id === "bg" || t.id === "bgr") { board = { metric: val("bm"), group: val("bg"), grade: val("bgr") }; render(); }
 });
 
-document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; }, true);
+document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; }, true);
 
 // ---------- start ----------
 async function boot() {
