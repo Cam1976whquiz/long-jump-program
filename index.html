@@ -106,7 +106,38 @@ nav.tabs button[aria-current="page"] { color: var(--ink); border-top-color: var(
 .swatch { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: center; }
 .swatch input[type=color] { width: 3rem; height: 2.4rem; padding: .15rem; }
 @media (max-width: 380px) { .grid3 { grid-template-columns: 1fr 1fr; } }
-@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+/* PR badge + celebration */
+.pr { display: inline-flex; align-items: center; gap: .15rem; margin-left: .4rem; padding: .05rem .45rem; border-radius: 4px; vertical-align: middle;
+  font: 700 .82rem/1.3 var(--head); letter-spacing: .06em; color: #fff; white-space: nowrap;
+  background: linear-gradient(110deg, var(--primary) 0%, var(--primary) 40%, #ff6a7d 50%, var(--primary) 60%, #000 100%); background-size: 250% 100%;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.35) inset, 0 0 10px color-mix(in srgb, var(--primary) 55%, transparent);
+  animation: prShine 2.6s linear infinite; }
+.pr::before { content: "★"; font-size: .8em; }
+@keyframes prShine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.prs { border: 2px solid var(--primary); background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 10%, var(--surface)), var(--surface)); }
+.prs h3 { display: flex; align-items: center; gap: .3rem; }
+.prs ul { list-style: none; padding: 0; margin: .5rem 0 0; }
+.prs li { display: flex; justify-content: space-between; gap: .6rem; padding: .45rem 0; border-top: 1px solid var(--line); }
+.prs li:first-child { border-top: 0; }
+.prs .gain { color: var(--muted); font-size: .85rem; }
+.celebrate { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 1rem; background: rgba(0,0,0,.72); cursor: pointer; overflow: hidden; }
+.celebrate .burst { position: relative; z-index: 2; text-align: center; color: #fff; background: #000; border: 4px solid var(--primary); border-radius: 14px; padding: 1.4rem 1.6rem 1.2rem; max-width: 22rem; width: 100%;
+  box-shadow: 0 0 0 4px #fff, 0 0 60px color-mix(in srgb, var(--primary) 80%, transparent); animation: prPop .5s cubic-bezier(.2,1.6,.4,1) both; }
+.celebrate .big { font: 700 4.2rem/0.95 var(--head); letter-spacing: .02em; color: #fff; text-shadow: 3px 3px 0 var(--primary); }
+.celebrate .who2 { font: 700 1.6rem/1.1 var(--head); margin-top: .5rem; }
+.celebrate .what { margin-top: .35rem; font-size: 1.05rem; }
+.celebrate .what strong { font-family: var(--head); font-size: 1.5rem; }
+.celebrate .more { margin-top: .6rem; font-size: .9rem; opacity: .85; }
+.celebrate .tap { margin-top: .9rem; font-size: .8rem; opacity: .6; }
+.celebrate i { position: absolute; top: -12px; width: 9px; height: 15px; z-index: 1; animation: prFall linear forwards; }
+@keyframes prPop { from { transform: scale(.4) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes prFall { to { transform: translateY(110vh) rotate(720deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .toast { transition: none; }
+  .pr { animation: none; background-position: 50% 0; }
+  .celebrate .burst { animation: none; }
+  .celebrate i { display: none; }
+}
 </style>
 <style>
 .center { text-align: center; padding: 3rem 0 1rem; }
@@ -123,6 +154,7 @@ nav.tabs button[aria-current="page"] { color: var(--ink); border-top-color: var(
 <main id="view"><p class="center spin">Loading…</p></main>
 <nav class="tabs" aria-label="App sections"><div class="inner" id="tabs"></div></nav>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="celebrate"></div>
 
 <script>
 // ===================== SUPABASE CONFIG =====================
@@ -262,8 +294,8 @@ async function refresh() {
   const [r, ch, j, t] = await Promise.all([
     db.from("jl_roster").select("*").eq("active", true).order("name"),
     db.from("jl_checkins").select("athlete_id,check_date").gte("check_date", today(-6)),
-    db.from("jl_jumps").select("athlete_id,jump_date,kind,inches,attempts"),
-    db.from("jl_tests").select("athlete_id,test_date,test,value")
+    db.from("jl_jumps").select("athlete_id,jump_date,kind,inches,attempts,created_at"),
+    db.from("jl_tests").select("athlete_id,test_date,test,value,created_at")
   ]);
   const err = [r, ch, j, t].find(x => x.error);
   if (err) { loadError = "Couldn’t load team data. Check your connection and refresh."; console.warn(err.error); return; }
@@ -344,7 +376,7 @@ function signIn() {
 }
 function namesList(q) {
   const list = C.roster.filter(a => a.name.toLowerCase().includes(q.toLowerCase()));
-  return list.map(a => `<button type="button" data-pick="${a.id}"><span>${esc(a.name)}</span><span class="tag">${GROUP_NAME[a.group]}</span></button>`).join("") || `<p class="muted">No name matches. Ask your coach to add you.</p>`;
+  return list.map(a => `<button type="button" data-pick="${a.id}"><span>${esc(a.name)}${anyPR(a.id) ? `<span class="pr">PR</span>` : ""}</span><span class="tag">${GROUP_NAME[a.group]}</span></button>`).join("") || `<p class="muted">No name matches. Ask your coach to add you.</p>`;
 }
 
 function checkedToday(id) { return C.checkins.some(c => c.athlete_id === id && c.check_date === today()); }
@@ -408,7 +440,7 @@ function viewProgress() {
   const lifts = Object.keys(LIFTS).map(k => `<tr><td>${LIFTS[k]}</td><td>${a.maxes[k].method === "none" || !a.maxes[k].value ? "—" : a.maxes[k].method + " " + a.maxes[k].value}</td><td class="num">${trainingMax(a.maxes[k]) ?? "—"}</td></tr>`).join("");
   const hist = C.mySets.slice(0, 10);
   const vt = bestTest(a.id, "vertical"), fl = bestTest(a.id, "fly");
-  return `<h1>${esc(a.name.split(" ")[0])}’s progress</h1><p class="muted">Grade ${a.grade ?? "—"} · ${GROUP_NAME[a.group]}</p>
+  return `<h1>${esc(a.name.split(" ")[0])}’s progress${anyPR(a.id) ? `<span class="pr" style="font-size:1rem">PR</span>` : ""}</h1><p class="muted">Grade ${a.grade ?? "—"} · ${GROUP_NAME[a.group]}</p>
   <h2>Maxes</h2><div class="scroll"><table><thead><tr><th>Lift</th><th>Tested</th><th class="num">Training max</th></tr></thead><tbody>${lifts}</tbody></table></div>
   <div class="card"><h3>Update my max</h3><p class="note">Enter the weight you just tested. Your training max and every set weight update right away. Your coach can see every change.</p>
     <div class="grid3"><label>Lift<select id="mx-lift">${Object.entries(LIFTS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
@@ -417,16 +449,86 @@ function viewProgress() {
     <p class="note" id="mx-preview" style="margin-top:.5rem"></p>
     <p class="err" id="mxerr"></p><button class="btn" type="button" id="mxsave">Save max</button></div>
   ${a.group === "SP" ? "" : `<h2>Best jumps</h2><div class="grid2">
-    <div class="card"><p class="muted" style="margin:0">Long jump</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "LJ"))}</p></div>
-    <div class="card"><p class="muted" style="margin:0">High jump</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "HJ"))}</p></div></div>`}
+    <div class="card"><p class="muted" style="margin:0">Long jump${prBadge(a.id, "LJ")}</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "LJ"))}</p></div>
+    <div class="card"><p class="muted" style="margin:0">High jump${prBadge(a.id, "HJ")}</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "HJ"))}</p></div></div>`}
   <h2>Tests</h2><div class="scroll"><table><thead><tr><th>Test</th><th class="num">Best</th></tr></thead><tbody>
-    <tr><td>Vertical</td><td class="num">${vt != null ? vt + " in" : "—"}</td></tr>
-    <tr><td>Broad jump</td><td class="num">${ftin(bestTest(a.id, "broad"))}</td></tr>
-    <tr><td>Standing triple</td><td class="num">${ftin(bestTest(a.id, "triple"))}</td></tr>
-    <tr><td>20 m fly</td><td class="num">${fl != null ? fl + " s" : "—"}</td></tr></tbody></table></div>
+    <tr><td>Vertical${prBadge(a.id, "vertical")}</td><td class="num">${vt != null ? vt + " in" : "—"}</td></tr>
+    <tr><td>Broad jump${prBadge(a.id, "broad")}</td><td class="num">${ftin(bestTest(a.id, "broad"))}</td></tr>
+    <tr><td>Standing triple${prBadge(a.id, "triple")}</td><td class="num">${ftin(bestTest(a.id, "triple"))}</td></tr>
+    <tr><td>20 m fly${prBadge(a.id, "fly")}</td><td class="num">${fl != null ? fl + " s" : "—"}</td></tr></tbody></table></div>
   <h2>Speed records</h2><div class="scroll"><table><thead><tr><th>Record</th><th class="num">Best</th></tr></thead><tbody>
-    ${Object.entries(SPEED).map(([k, [label]]) => `<tr><td>${label}</td><td class="num">${fmtSpeed(k, bestTest(a.id, k))}</td></tr>`).join("")}</tbody></table></div>
+    ${Object.entries(SPEED).map(([k, [label]]) => `<tr><td>${label}${prBadge(a.id, k)}</td><td class="num">${fmtSpeed(k, bestTest(a.id, k))}</td></tr>`).join("")}</tbody></table></div>
   <h2>Recent sets</h2>${hist.length ? `<div class="scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th class="num">Set</th><th class="num">lb × reps</th></tr></thead><tbody>${hist.map(l => `<tr><td>${l.log_date.slice(5)}</td><td>${esc(l.exercise)}</td><td class="num">${l.set_no}</td><td class="num">${l.weight_lb ?? "—"} × ${l.reps}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No sets yet. Save a set on the Today tab and it shows up here.</p>`}`;
+}
+
+// ---------- PRs ----------
+const PR_DAYS = 7;
+const CAT = {
+  LJ: ["Long jump", "ftin", false], HJ: ["High jump", "ftin", false],
+  vertical: ["Vertical", "in", false], broad: ["Broad jump", "ftin", false], triple: ["Standing triple", "ftin", false], fly: ["20 m fly", "s", true],
+  ...Object.fromEntries(Object.entries(SPEED).map(([k, [l, u, low]]) => [k, [l, u, low]]))
+};
+const fmtCat = (c, v) => { const u = CAT[c][1]; return v == null ? "—" : u === "ftin" ? ftin(v) : u === "s" ? Number(v).toFixed(2) + " s" : u === "m" ? v + " m" : u === "lb" ? v + " lb" : v + " in"; };
+function gainText(c, prev, v) {
+  const u = CAT[c][1], d = Math.abs(v - prev);
+  if (u === "s") return d.toFixed(2) + " s faster";
+  if (u === "m") return "+" + Math.round(d * 10) / 10 + " m";
+  if (u === "lb") return "+" + d + " lb";
+  return "+" + Math.round(d * 4) / 4 + " in";
+}
+function entriesFor(id, c) {
+  const list = (c === "LJ" || c === "HJ")
+    ? C.jumps.filter(x => x.athlete_id === id && x.kind === c).map(x => ({ d: x.jump_date, at: x.created_at || "", v: Number(x.inches) }))
+    : C.tests.filter(x => x.athlete_id === id && x.test === c).map(x => ({ d: x.test_date, at: x.created_at || "", v: Number(x.value) }));
+  return list.sort((a, b) => a.d.localeCompare(b.d) || String(a.at).localeCompare(String(b.at)));
+}
+// Latest PR (beat an earlier mark) if it happened in the last PR_DAYS days
+function recentPR(id, c) {
+  const low = CAT[c][2], es = entriesFor(id, c); let bestV = null, last = null;
+  es.forEach(e => {
+    if (bestV == null) { bestV = e.v; return; }
+    if (low ? e.v < bestV : e.v > bestV) { last = { v: e.v, prev: bestV, d: e.d }; bestV = e.v; }
+  });
+  return last && last.d >= today(-(PR_DAYS - 1)) ? last : null;
+}
+const prBadge = (id, c) => recentPR(id, c) ? `<span class="pr" title="New PR this week">PR</span>` : "";
+const anyPR = id => Object.keys(CAT).some(c => recentPR(id, c));
+function weekPRs() {
+  const out = [];
+  C.roster.forEach(a => Object.keys(CAT).forEach(c => { const p = recentPR(a.id, c); if (p) out.push({ a, c, ...p }); }));
+  return out.sort((x, y) => y.d.localeCompare(x.d));
+}
+// Compare new entries against the bests before they were added
+function findPRs(newRows, catOf, valOf) {
+  const hits = [];
+  newRows.forEach(r => {
+    const c = catOf(r), id = r.athlete_id, low = CAT[c][2], before = entriesFor(id, c).map(e => e.v);
+    if (!before.length) return;
+    const prev = low ? Math.min(...before) : Math.max(...before), v = valOf(r);
+    if (low ? v < prev : v > prev) hits.push({ name: nameOf(id), c, v, prev });
+  });
+  return hits;
+}
+function celebrate(hits) {
+  if (!hits.length) return;
+  const box = document.getElementById("celebrate"), h0 = hits[0];
+  const colors = ["var(--primary)", "#ffffff", "#000000", "var(--primary)"];
+  const bits = Array.from({ length: 60 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:${colors[i % 4]};animation-duration:${2 + Math.random() * 2.2}s;animation-delay:${Math.random() * .6}s;transform:rotate(${Math.random() * 360}deg)"></i>`).join("");
+  box.innerHTML = `<div class="celebrate" role="alertdialog" aria-label="New personal record">${bits}<div class="burst">
+    <div class="big">NEW PR!</div><div class="who2">${esc(h0.name)}</div>
+    <div class="what">${CAT[h0.c][0]}: <strong>${fmtCat(h0.c, h0.v)}</strong></div>
+    <div class="more">${h0.prev != null ? "Was " + fmtCat(h0.c, h0.prev) + " · " + gainText(h0.c, h0.prev, h0.v) : ""}</div>
+    ${hits.length > 1 ? `<div class="more">+ ${hits.length - 1} more PR${hits.length > 2 ? "s" : ""}: ${hits.slice(1, 4).map(x => esc(x.name.split(" ")[0]) + " (" + CAT[x.c][0] + ")").join(", ")}${hits.length > 4 ? "…" : ""}</div>` : ""}
+    <div class="tap">Tap anywhere to close</div></div></div>`;
+  const close = () => { box.innerHTML = ""; };
+  box.firstElementChild.addEventListener("click", close);
+  setTimeout(close, 6000);
+}
+function celebrateMax(name, lift, oldTm, newTm) {
+  const box = document.getElementById("celebrate");
+  CAT.__max = [LIFTS[lift] + " training max", "lb", false];
+  celebrate([{ name, c: "__max", v: newTm, prev: oldTm }]);
+  delete CAT.__max;
 }
 
 const METRICS = {
@@ -441,16 +543,23 @@ const METRICS = {
   fly: ["20 m fly", a => bestTest(a.id, "fly"), v => v + " s", true],
   ...Object.fromEntries(Object.entries(SPEED).map(([k, [label, , low]]) => [k, [label, a => bestTest(a.id, k), v => fmtSpeed(k, v), low]]))
 };
+const METRIC_CAT = { lj: "LJ", hj: "HJ", vertical: "vertical", broad: "broad", triple: "triple", fly: "fly", ...Object.fromEntries(Object.keys(SPEED).map(k => [k, k])) };
+function prStrip() {
+  const list = weekPRs();
+  if (!list.length) return "";
+  return `<div class="card prs"><h3>This week’s PRs <span class="pr">PR</span></h3><ul>${list.slice(0, 12).map(p => `<li><span><strong>${esc(p.a.name)}</strong> · ${CAT[p.c][0]}</span><span class="num"><strong>${fmtCat(p.c, p.v)}</strong> <span class="gain">${gainText(p.c, p.prev, p.v)}</span></span></li>`).join("")}</ul></div>`;
+}
 function viewBoard() {
-  const [label, get, fmt, low] = METRICS[board.metric];
+  const [label, get, fmt, low] = METRICS[board.metric]; const mc = METRIC_CAT[board.metric];
   const rows = C.roster.filter(a => (board.group === "all" || a.group === board.group || ((board.group === "LJ" || board.group === "HJ") && a.group === "Both")) && (board.grade === "all" || String(a.grade) === board.grade))
     .map(a => ({ a, v: get(a) })).filter(r => r.v != null).sort((x, y) => low ? x.v - y.v : y.v - x.v);
   return `<h1>Leaderboard</h1>
+  ${prStrip()}
   <div class="grid3" style="margin:.8rem 0 1rem">
     <label>Ranking<select id="bm">${Object.entries(METRICS).map(([k, m]) => `<option value="${k}" ${k === board.metric ? "selected" : ""}>${m[0]}</option>`).join("")}</select></label>
     <label>Group<select id="bg">${[["all", "Everyone"], ["LJ", "Long Jump"], ["HJ", "High Jump"], ["Both", "Both only"], ["SP", "Sprints"]].map(([k, l]) => `<option value="${k}" ${k === board.group ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label>Grade<select id="bgr">${["all", "9", "10", "11", "12"].map(k => `<option value="${k}" ${k === board.grade ? "selected" : ""}>${k === "all" ? "All" : k}</option>`).join("")}</select></label></div>
-  ${rows.length ? `<div class="scroll"><table><thead><tr><th></th><th>Athlete</th><th>Group</th><th class="num">${label}</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="rank">${i + 1}</td><td>${esc(r.a.name)}</td><td>${GROUP_NAME[r.a.group]}</td><td class="num">${fmt(r.v)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nobody in this filter has a result yet.</p>`}`;
+  ${rows.length ? `<div class="scroll"><table><thead><tr><th></th><th>Athlete</th><th>Group</th><th class="num">${label}</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="rank">${i + 1}</td><td>${esc(r.a.name)}${mc ? prBadge(r.a.id, mc) : ""}</td><td>${GROUP_NAME[r.a.group]}</td><td class="num">${fmt(r.v)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nobody in this filter has a result yet.</p>`}`;
 }
 
 function coachSignIn() {
@@ -501,9 +610,9 @@ function viewCoach() {
     ${C.maxLog.length ? `<div class="scroll"><table><thead><tr><th>When</th><th>Athlete</th><th>Lift</th><th>Was</th><th>Now</th></tr></thead><tbody>${C.maxLog.map(l => `<tr><td>${new Date(l.created_at).toLocaleDateString(undefined, { month: "numeric", day: "numeric" })}</td><td>${esc(nameOf(l.athlete_id))}</td><td>${LIFTS[l.lift] || l.lift}</td><td>${l.old_lb ? l.old_method + " " + l.old_lb : "—"}</td><td>${l.method} ${l.lb}</td></tr>`).join("")}</tbody></table></div>
     <p class="note">If a number looks wrong, fix it in the table above. Your change replaces theirs.</p>` : `<p class="muted">No athlete updates yet.</p>`}</details>
   <details class="card"><summary>Jump board</summary><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th><th class="num">Best LJ</th><th class="num">Best HJ</th><th class="num">Last jump</th></tr></thead><tbody>
-    ${C.roster.map(a => { const j = C.jumps.filter(x => x.athlete_id === a.id).sort((x, y) => y.jump_date.localeCompare(x.jump_date))[0]; return `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td><td class="num">${ftin(best(a.id, "LJ"))}</td><td class="num">${ftin(best(a.id, "HJ"))}</td><td class="num">${j ? j.jump_date.slice(5) : "—"}</td></tr>`; }).join("")}</tbody></table></div></details>
+    ${C.roster.map(a => { const j = C.jumps.filter(x => x.athlete_id === a.id).sort((x, y) => y.jump_date.localeCompare(x.jump_date))[0]; return `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td><td class="num">${ftin(best(a.id, "LJ"))}${prBadge(a.id, "LJ")}</td><td class="num">${ftin(best(a.id, "HJ"))}${prBadge(a.id, "HJ")}</td><td class="num">${j ? j.jump_date.slice(5) : "—"}</td></tr>`; }).join("")}</tbody></table></div></details>
   <details class="card"><summary>Speed records</summary><p class="note">Each athlete’s best. Times: lowest. Drills: most meters.</p><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th>${Object.values(SPEED).map(([l]) => `<th class="num">${l}</th>`).join("")}</tr></thead><tbody>
-    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(SPEED).map(k => `<td class="num">${fmtSpeed(k, bestTest(a.id, k))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
+    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(SPEED).map(k => `<td class="num">${fmtSpeed(k, bestTest(a.id, k))}${prBadge(a.id, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
   <details class="card" ${C.roster.length ? "" : "open"}><summary>Roster</summary><p class="note">Event group decides which jump workout an athlete sees. Duplicate names are blocked; use a last initial to tell athletes apart.</p>
     ${C.roster.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th><th>Grade</th><th>Event group</th><th></th></tr></thead><tbody>
     ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${a.grade ?? "—"}</td><td><select data-grp="${a.id}" aria-label="${esc(a.name)} event group">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}" ${a.group === k ? "selected" : ""}>${l}</option>`).join("")}</select></td><td><button class="btn ghost small" type="button" data-hide="${a.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : ""}
@@ -563,7 +672,8 @@ document.addEventListener("click", async e => {
     const row = { athlete_id: myId, jump_date: today(), kind: "LJ", inches: ft * 12 + inch, approach_steps: Number(val("ljst")) || null };
     t.disabled = true; const { error } = await db.from("jl_jumps").insert(row); t.disabled = false;
     if (error) return failed(error);
-    C.jumps.push(row); render(); toast("Jump saved: " + ft + "′ " + inch + "″"); return;
+    row.created_at = new Date().toISOString(); const hits = findPRs([row], r => r.kind, r => r.inches);
+    C.jumps.push(row); render(); hits.length ? celebrate(hits) : toast("Jump saved: " + ft + "′ " + inch + "″"); return;
   }
   if (t.id === "hjsave") {
     if (!val("hjft")) return err("hjerr", "Enter the bar height.");
@@ -573,7 +683,8 @@ document.addEventListener("click", async e => {
     const row = { athlete_id: myId, jump_date: today(), kind: "HJ", inches: Number(val("hjft")) * 12 + Number(val("hjin") || 0), attempts: att };
     t.disabled = true; const { error } = await db.from("jl_jumps").insert(row); t.disabled = false;
     if (error) return failed(error);
-    C.jumps.push(row); render(); toast("Height saved"); return;
+    row.created_at = new Date().toISOString(); const hits = findPRs([row], r => r.kind, r => r.inches);
+    C.jumps.push(row); render(); hits.length ? celebrate(hits) : toast("Height saved"); return;
   }
   if (t.id === "spsave") {
     if (!val("contacts") && !val("sprintt")) return err("sperr", "Enter contacts or a sprint time.");
@@ -616,7 +727,9 @@ document.addEventListener("click", async e => {
     const { error } = await db.rpc("jl_set_my_max", { p_athlete: a.id, p_lift: k, p_method: m, p_lb: lb });
     t.disabled = false;
     if (error) { console.warn(error); return err("mxerr", "Didn’t save. Check your connection and try again."); }
-    a.maxes[k] = { method: m, value: lb }; render(); toast("Saved: " + LIFTS[k] + " training max " + tm + " lb"); return;
+    const oldTm = trainingMax(a.maxes[k]);
+    a.maxes[k] = { method: m, value: lb }; render();
+    if (oldTm && tm > oldTm) celebrateMax(a.name, k, oldTm, tm); else toast("Saved: " + LIFTS[k] + " training max " + tm + " lb"); return;
   }
   if (t.id === "rtsave") {
     const date = val("rt-date") || today();
@@ -629,7 +742,8 @@ document.addEventListener("click", async e => {
     const { error } = await db.from("jl_tests").insert(rows);
     t.disabled = false; t.textContent = "Save all times";
     if (error) return failed(error);
-    C.tests.push(...rows); render(); toast(rows.length + " result" + (rows.length > 1 ? "s" : "") + " saved"); return;
+    rows.forEach(r => r.created_at = new Date().toISOString()); const hits = findPRs(rows, r => r.test, r => r.value);
+    C.tests.push(...rows); render(); hits.length ? celebrate(hits) : toast(rows.length + " result" + (rows.length > 1 ? "s" : "") + " saved"); return;
   }
   if (t.id === "srsave") {
     const rows = Object.keys(SPEED).filter(k => val("s-" + k)).map(k => ({ athlete_id: myId, test_date: today(), test: k, value: Number(val("s-" + k)) }));
@@ -637,14 +751,16 @@ document.addEventListener("click", async e => {
     if (rows.some(r => !(r.value > 0))) return err("srerr", "Times and distances must be more than 0.");
     t.disabled = true; const { error } = await db.from("jl_tests").insert(rows); t.disabled = false;
     if (error) return failed(error);
-    C.tests.push(...rows); render(); toast(rows.length + " record" + (rows.length > 1 ? "s" : "") + " saved"); return;
+    rows.forEach(r => r.created_at = new Date().toISOString()); const hits = findPRs(rows, r => r.test, r => r.value);
+    C.tests.push(...rows); render(); hits.length ? celebrate(hits) : toast(rows.length + " record" + (rows.length > 1 ? "s" : "") + " saved"); return;
   }
   if (t.id === "tsave") {
     const rows = ["vertical", "fly", "broad", "triple"].filter(k => val("t-" + k)).map(k => ({ athlete_id: myId, test_date: today(), test: k, value: Number(val("t-" + k)) }));
     if (!rows.length) return err("terr", "Enter at least one test result.");
     t.disabled = true; const { error } = await db.from("jl_tests").insert(rows); t.disabled = false;
     if (error) return failed(error);
-    C.tests.push(...rows); render(); toast(rows.length + " test" + (rows.length > 1 ? "s" : "") + " saved"); return;
+    rows.forEach(r => r.created_at = new Date().toISOString()); const hits = findPRs(rows, r => r.test, r => r.value);
+    C.tests.push(...rows); render(); hits.length ? celebrate(hits) : toast(rows.length + " test" + (rows.length > 1 ? "s" : "") + " saved"); return;
   }
   if (t.id === "refresh") { t.disabled = true; await loadSettings(); await refresh(); render(); toast("Updated"); return; }
   if (t.id === "csignin") {
