@@ -225,7 +225,7 @@ let refreshedAt = null;
 let fix = { who: "all", kind: "all", open: false };
 const C = {
   settings: { app_name: "Jumps Lab", school: "Duncan", mascot: "Demons", primary_color: "#C8102E", accent_color: "#000000", week: 1 },
-  roster: [], checkins: [], jumps: [], tests: [], mySets: [], recent: []
+  roster: [], checkins: [], jumps: [], tests: [], mySets: [], recent: [], maxLog: []
 };
 const me = () => C.roster.find(a => a.id === myId);
 const nameOf = id => (C.roster.find(a => a.id === id) || {}).name || "Removed athlete";
@@ -296,6 +296,8 @@ async function loadRecent() {
   (sp.data || []).forEach(r => R.push({ table: "jl_speed", kind: "speed", id: r.id, who: r.athlete_id, date: r.log_date, at: r.created_at, what: "Plyos & sprints", shown: [r.contacts != null ? r.contacts + " contacts" : "", r.seconds != null ? (r.sprint || "") + " " + r.seconds + " s" : ""].filter(Boolean).join(" · ") }));
   (ch.data || []).forEach(r => R.push({ table: "jl_checkins", kind: "checkins", id: r.id, who: r.athlete_id, date: r.check_date, at: r.created_at, what: "Check-in", shown: "✓" }));
   C.recent = R.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const ml = await db.from("jl_max_log").select("athlete_id,lift,method,lb,old_method,old_lb,created_at").order("created_at", { ascending: false }).limit(25);
+  C.maxLog = ml.error ? [] : ml.data;
 }
 
 // ---------- rendering ----------
@@ -408,6 +410,12 @@ function viewProgress() {
   const vt = bestTest(a.id, "vertical"), fl = bestTest(a.id, "fly");
   return `<h1>${esc(a.name.split(" ")[0])}’s progress</h1><p class="muted">Grade ${a.grade ?? "—"} · ${GROUP_NAME[a.group]}</p>
   <h2>Maxes</h2><div class="scroll"><table><thead><tr><th>Lift</th><th>Tested</th><th class="num">Training max</th></tr></thead><tbody>${lifts}</tbody></table></div>
+  <div class="card"><h3>Update my max</h3><p class="note">Enter the weight you just tested. Your training max and every set weight update right away. Your coach can see every change.</p>
+    <div class="grid3"><label>Lift<select id="mx-lift">${Object.entries(LIFTS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
+    <label>Test<select id="mx-method"><option value="3RM">3-rep max</option><option value="5RM">5-rep max</option><option value="1RM">1-rep max</option></select></label>
+    <label>Weight (lb)<input type="number" id="mx-lb" inputmode="numeric" min="20" max="800" step="5"></label></div>
+    <p class="note" id="mx-preview" style="margin-top:.5rem"></p>
+    <p class="err" id="mxerr"></p><button class="btn" type="button" id="mxsave">Save max</button></div>
   ${a.group === "SP" ? "" : `<h2>Best jumps</h2><div class="grid2">
     <div class="card"><p class="muted" style="margin:0">Long jump</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "LJ"))}</p></div>
     <div class="card"><p class="muted" style="margin:0">High jump</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "HJ"))}</p></div></div>`}
@@ -488,7 +496,10 @@ function viewCoach() {
     ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(LIFTS).map(k => `<td class="num">${trainingMax(a.maxes[k]) ?? "—"}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
   <details class="card"><summary>Maxes</summary><p class="note">Enter test results. Training maxes and every athlete’s set weights update automatically.</p>
     <div class="scroll"><table><thead><tr><th>Athlete</th>${Object.values(LIFTS).map(l => `<th>${l}</th>`).join("")}</tr></thead><tbody>
-    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td>${Object.keys(LIFTS).map(k => `<td><div class="row" style="flex-wrap:nowrap;gap:.3rem"><select data-mm="${a.id}|${k}" style="width:5.2rem" aria-label="${esc(a.name)} ${LIFTS[k]} test type">${["3RM", "5RM", "1RM", "none"].map(o => `<option ${a.maxes[k].method === o ? "selected" : ""}>${o}</option>`).join("")}</select><input type="number" data-mv="${a.id}|${k}" value="${a.maxes[k].value || ""}" style="width:4.8rem" aria-label="${esc(a.name)} ${LIFTS[k]} pounds"></div></td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
+    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td>${Object.keys(LIFTS).map(k => `<td><div class="row" style="flex-wrap:nowrap;gap:.3rem"><select data-mm="${a.id}|${k}" style="width:5.2rem" aria-label="${esc(a.name)} ${LIFTS[k]} test type">${["3RM", "5RM", "1RM", "none"].map(o => `<option ${a.maxes[k].method === o ? "selected" : ""}>${o}</option>`).join("")}</select><input type="number" data-mv="${a.id}|${k}" value="${a.maxes[k].value || ""}" style="width:4.8rem" aria-label="${esc(a.name)} ${LIFTS[k]} pounds"></div></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <h3 style="margin:1rem 0 .4rem">Updated by athletes</h3>
+    ${C.maxLog.length ? `<div class="scroll"><table><thead><tr><th>When</th><th>Athlete</th><th>Lift</th><th>Was</th><th>Now</th></tr></thead><tbody>${C.maxLog.map(l => `<tr><td>${new Date(l.created_at).toLocaleDateString(undefined, { month: "numeric", day: "numeric" })}</td><td>${esc(nameOf(l.athlete_id))}</td><td>${LIFTS[l.lift] || l.lift}</td><td>${l.old_lb ? l.old_method + " " + l.old_lb : "—"}</td><td>${l.method} ${l.lb}</td></tr>`).join("")}</tbody></table></div>
+    <p class="note">If a number looks wrong, fix it in the table above. Your change replaces theirs.</p>` : `<p class="muted">No athlete updates yet.</p>`}</details>
   <details class="card"><summary>Jump board</summary><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th><th class="num">Best LJ</th><th class="num">Best HJ</th><th class="num">Last jump</th></tr></thead><tbody>
     ${C.roster.map(a => { const j = C.jumps.filter(x => x.athlete_id === a.id).sort((x, y) => y.jump_date.localeCompare(x.jump_date))[0]; return `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td><td class="num">${ftin(best(a.id, "LJ"))}</td><td class="num">${ftin(best(a.id, "HJ"))}</td><td class="num">${j ? j.jump_date.slice(5) : "—"}</td></tr>`; }).join("")}</tbody></table></div></details>
   <details class="card"><summary>Speed records</summary><p class="note">Each athlete’s best. Times: lowest. Drills: most meters.</p><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th>${Object.values(SPEED).map(([l]) => `<th class="num">${l}</th>`).join("")}</tr></thead><tbody>
@@ -596,6 +607,17 @@ document.addEventListener("click", async e => {
     if (error || !data || !data.length) { t.disabled = false; return failed(error || "not updated"); }
     fix.open = true; await refresh(); render(); toast("Fixed"); return;
   }
+  if (t.id === "mxsave") {
+    const k = val("mx-lift"), m = val("mx-method"), lb = Number(val("mx-lb"));
+    if (!(lb >= 20 && lb <= 800)) return err("mxerr", "Enter a weight between 20 and 800 lb.");
+    const a = me(); const tm = trainingMax({ method: m, value: lb });
+    if (!confirm("Save " + LIFTS[k].toLowerCase() + " " + m + " of " + lb + " lb? Your training max becomes " + tm + " lb.")) return;
+    t.disabled = true;
+    const { error } = await db.rpc("jl_set_my_max", { p_athlete: a.id, p_lift: k, p_method: m, p_lb: lb });
+    t.disabled = false;
+    if (error) { console.warn(error); return err("mxerr", "Didn’t save. Check your connection and try again."); }
+    a.maxes[k] = { method: m, value: lb }; render(); toast("Saved: " + LIFTS[k] + " training max " + tm + " lb"); return;
+  }
   if (t.id === "rtsave") {
     const date = val("rt-date") || today();
     const inputs = [...document.querySelectorAll("[data-rt]")].filter(i => i.value !== "");
@@ -658,11 +680,18 @@ document.addEventListener("click", async e => {
 const TEAM_FIELDS = { tapp: "app_name", tschool: "school", tmascot: "mascot", tp: "primary_color", ta: "accent_color" };
 document.addEventListener("input", e => {
   const t = e.target;
+  if (t.id === "mx-lb" || t.id === "mx-method" || t.id === "mx-lift") {
+    const lb = Number(val("mx-lb")), tm = lb ? trainingMax({ method: val("mx-method"), value: lb }) : null;
+    const cur = trainingMax(me().maxes[val("mx-lift")]);
+    document.getElementById("mx-preview").textContent = tm ? "New training max: " + tm + " lb" + (cur ? " (now " + cur + " lb)" : "") : "";
+    return;
+  }
   if (t.id === "find") { document.getElementById("names").innerHTML = namesList(t.value); return; }
   if (TEAM_FIELDS[t.id]) { C.settings[TEAM_FIELDS[t.id]] = t.value; applyTeam(); }
 });
 document.addEventListener("change", async e => {
   const t = e.target;
+  if (t.id === "mx-method" || t.id === "mx-lift") { t.dispatchEvent(new Event("input", { bubbles: true })); return; }
   if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
   if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
   if (TEAM_FIELDS[t.id] || t.id === "week") {
