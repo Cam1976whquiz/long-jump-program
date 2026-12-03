@@ -222,11 +222,13 @@ let day = LS.get("jl-day") || defaultDay();
 let tab = "today";
 let board = { metric: "squat", group: "all", grade: "all" };
 let refreshedAt = null;
+let fix = { who: "all", kind: "all", open: false };
 const C = {
   settings: { app_name: "Jumps Lab", school: "Duncan", mascot: "Demons", primary_color: "#C8102E", accent_color: "#000000", week: 1 },
-  roster: [], checkins: [], jumps: [], tests: [], mySets: []
+  roster: [], checkins: [], jumps: [], tests: [], mySets: [], recent: []
 };
 const me = () => C.roster.find(a => a.id === myId);
+const nameOf = id => (C.roster.find(a => a.id === id) || {}).name || "Removed athlete";
 
 function toAthlete(r) {
   const m = k => ({ method: r[k + "_test"] || "none", value: Number(r[k + "_lb"]) || 0 });
@@ -273,7 +275,27 @@ async function refresh() {
     const s = await db.from("jl_sets").select("*").eq("athlete_id", myId).order("created_at", { ascending: false }).limit(80);
     C.mySets = s.error ? [] : s.data;
   } else C.mySets = [];
+  if (isCoach) await loadRecent();
   refreshedAt = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+const TEST_NAME = { vertical: ["Vertical", "in"], broad: ["Broad jump", "in"], triple: ["Standing triple", "in"], fly: ["20 m fly", "s"],
+  ...Object.fromEntries(Object.entries(SPEED).map(([k, [l, u]]) => [k, [l, u]])) };
+async function loadRecent() {
+  const since = today(-30), q = (t, cols, d) => db.from(t).select(cols).gte(d, since).order("created_at", { ascending: false }).limit(150);
+  const [ts, js, ss, sp, ch] = await Promise.all([
+    q("jl_tests", "id,athlete_id,test_date,test,value,created_at", "test_date"),
+    q("jl_jumps", "id,athlete_id,jump_date,kind,inches,attempts,created_at", "jump_date"),
+    q("jl_sets", "id,athlete_id,log_date,exercise,set_no,weight_lb,reps,created_at", "log_date"),
+    q("jl_speed", "id,athlete_id,log_date,contacts,sprint,seconds,created_at", "log_date"),
+    q("jl_checkins", "id,athlete_id,check_date,created_at", "check_date")
+  ]);
+  const R = [];
+  (ts.data || []).forEach(r => { const [l, u] = TEST_NAME[r.test] || [r.test, ""]; R.push({ table: "jl_tests", kind: "tests", id: r.id, who: r.athlete_id, date: r.test_date, at: r.created_at, what: l, unit: u, value: Number(r.value), edit: "num" }); });
+  (js.data || []).forEach(r => R.push({ table: "jl_jumps", kind: "jumps", id: r.id, who: r.athlete_id, date: r.jump_date, at: r.created_at, what: r.kind === "LJ" ? "Long jump" : "High jump" + (r.attempts ? " (" + r.attempts + ")" : ""), value: Number(r.inches), edit: "ftin" }));
+  (ss.data || []).forEach(r => R.push({ table: "jl_sets", kind: "sets", id: r.id, who: r.athlete_id, date: r.log_date, at: r.created_at, what: r.exercise + ", set " + r.set_no, shown: (r.weight_lb ?? "—") + " lb × " + r.reps }));
+  (sp.data || []).forEach(r => R.push({ table: "jl_speed", kind: "speed", id: r.id, who: r.athlete_id, date: r.log_date, at: r.created_at, what: "Plyos & sprints", shown: [r.contacts != null ? r.contacts + " contacts" : "", r.seconds != null ? (r.sprint || "") + " " + r.seconds + " s" : ""].filter(Boolean).join(" · ") }));
+  (ch.data || []).forEach(r => R.push({ table: "jl_checkins", kind: "checkins", id: r.id, who: r.athlete_id, date: r.check_date, at: r.created_at, what: "Check-in", shown: "✓" }));
+  C.recent = R.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
 // ---------- rendering ----------
@@ -429,6 +451,23 @@ function coachSignIn() {
   <label>Password<input type="password" id="cpass" autocomplete="current-password"></label>
   <p class="err" id="cerr"></p><button class="btn big" type="button" id="csignin">Sign in</button></div>`;
 }
+const FIX_KINDS = [["all", "Everything"], ["tests", "Speed records & tests"], ["jumps", "Jumps"], ["sets", "Lift sets"], ["speed", "Plyos & sprints"], ["checkins", "Check-ins"]];
+function fixSection() {
+  const rows = C.recent.filter(r => (fix.who === "all" || r.who === fix.who) && (fix.kind === "all" || r.kind === fix.kind) && C.roster.some(a => a.id === r.who));
+  const shown = rows.slice(0, 60);
+  const cell = r => {
+    const key = r.table + "|" + r.id;
+    if (r.edit === "num") return `<div class="row" style="flex-wrap:nowrap;gap:.3rem"><input type="number" inputmode="decimal" step="0.01" min="0" value="${r.value}" data-fixv="${key}" style="width:5.5rem" aria-label="${esc(r.what)} value"><span class="muted small">${r.unit === "s" ? "sec" : r.unit}</span><button class="btn ghost small" type="button" data-fixsave="${key}">Save</button></div>`;
+    if (r.edit === "ftin") return `<div class="row" style="flex-wrap:nowrap;gap:.3rem"><input type="number" inputmode="numeric" min="0" value="${Math.floor(r.value / 12)}" data-fixft="${key}" style="width:3.6rem" aria-label="Feet"><span class="muted small">ft</span><input type="number" inputmode="decimal" step="0.25" min="0" max="11.75" value="${Math.round((r.value % 12) * 4) / 4}" data-fixin="${key}" style="width:4.2rem" aria-label="Inches"><span class="muted small">in</span><button class="btn ghost small" type="button" data-fixsave="${key}">Save</button></div>`;
+    return esc(r.shown);
+  };
+  return `<details class="card" id="fixbox" ${fix.open ? "open" : ""}><summary>Fix mistakes</summary><p class="note">Entries from the last 30 days, newest first. Change a number and tap Save, or tap Delete to remove an entry. Lift sets, plyos and check-ins can only be deleted; the athlete can re-enter them.</p>
+    <div class="grid2" style="margin-bottom:.8rem"><label>Athlete<select id="fx-who"><option value="all">Everyone</option>${C.roster.map(a => `<option value="${a.id}" ${fix.who === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
+    <label>Type<select id="fx-kind">${FIX_KINDS.map(([k, l]) => `<option value="${k}" ${fix.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    ${shown.length ? `<div class="scroll"><table><thead><tr><th>Date</th><th>Athlete</th><th>Entry</th><th>Value</th><th></th></tr></thead><tbody>
+    ${shown.map(r => `<tr><td>${r.date.slice(5)}</td><td>${esc(nameOf(r.who))}</td><td>${esc(r.what)}</td><td>${cell(r)}</td><td><button class="btn ghost small" type="button" data-fixdel="${r.table}|${r.id}" style="color:var(--bad)">Delete</button></td></tr>`).join("")}</tbody></table></div>
+    ${rows.length > shown.length ? `<p class="note">Showing the newest 60 of ${rows.length}. Pick an athlete or type to narrow the list.</p>` : ""}` : `<p class="muted">No entries in the last 30 days for this filter.</p>`}</details>`;
+}
 function viewCoach() {
   const days = [0, -1, -2, -3, -4, -5, -6].map(o => today(o));
   const s = C.settings;
@@ -440,6 +479,7 @@ function viewCoach() {
     ${C.roster.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th>${Object.values(SPEED).map(([l, u]) => `<th>${l} (${u === "s" ? "sec" : "m"})</th>`).join("")}</tr></thead><tbody>
     ${C.roster.map(a => `<tr data-g="${a.group}"><td>${esc(a.name)}<br><span class="muted small">${GROUP_NAME[a.group]}</span></td>${Object.entries(SPEED).map(([k, [l, u]]) => `<td><input type="number" inputmode="decimal" min="0" step="${u === "s" ? "0.01" : "1"}" data-rt="${a.id}|${k}" style="width:5.5rem" aria-label="${esc(a.name)} ${l}"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
     <p class="err" id="rterr"></p><button class="btn" type="button" id="rtsave">Save all times</button>` : `<p class="muted">Add athletes in the Roster section first.</p>`}</details>
+  ${fixSection()}
   <details class="card"><summary>Attendance</summary><p class="note">One check-in per athlete per day. Today first.</p><div class="scroll"><table><thead><tr><th>Athlete</th>${days.map(d => `<th class="num">${d.slice(5)}</th>`).join("")}<th class="num">7-day</th></tr></thead><tbody>
     ${C.roster.map(a => { const n = days.filter(d => C.checkins.some(c => c.athlete_id === a.id && c.check_date === d)); return `<tr><td>${esc(a.name)}</td>${days.map(d => `<td class="num">${n.includes(d) ? "✓" : ""}</td>`).join("")}<td class="num">${n.length}/7</td></tr>`; }).join("")}</tbody></table></div>
     <p class="note">Today: ${C.roster.filter(a => checkedToday(a.id)).length} of ${C.roster.length} checked in. Full history is in Supabase, table jl_checkins.</p></details>
@@ -531,6 +571,31 @@ document.addEventListener("click", async e => {
     t.disabled = false; if (error) return failed(error);
     render(); toast("Saved"); return;
   }
+  if (t.dataset.fixdel) {
+    const [table, id] = t.dataset.fixdel.split("|"); const r = C.recent.find(x => x.table === table && String(x.id) === id);
+    if (!confirm("Delete " + nameOf(r.who) + "’s " + r.what.toLowerCase() + " from " + r.date + "? This can’t be undone.")) return;
+    t.disabled = true;
+    const { data, error } = await db.from(table).delete().eq("id", r.id).select("id");
+    if (error || !data || !data.length) { t.disabled = false; return failed(error || "not deleted"); }
+    fix.open = true; await refresh(); render(); toast("Deleted"); return;
+  }
+  if (t.dataset.fixsave) {
+    const key = t.dataset.fixsave, [table, id] = key.split("|"); const r = C.recent.find(x => x.table === table && String(x.id) === id);
+    let change;
+    if (r.edit === "num") {
+      const v = Number(document.querySelector(`[data-fixv="${key}"]`).value);
+      if (!(v > 0)) { toast("Enter a number more than 0"); return; }
+      change = { value: v };
+    } else {
+      const ft = Number(document.querySelector(`[data-fixft="${key}"]`).value || 0), inch = Number(document.querySelector(`[data-fixin="${key}"]`).value || 0);
+      if (!(ft * 12 + inch > 0) || inch >= 12) { toast("Check the feet and inches"); return; }
+      change = { inches: ft * 12 + inch };
+    }
+    t.disabled = true;
+    const { data, error } = await db.from(table).update(change).eq("id", r.id).select("id");
+    if (error || !data || !data.length) { t.disabled = false; return failed(error || "not updated"); }
+    fix.open = true; await refresh(); render(); toast("Fixed"); return;
+  }
   if (t.id === "rtsave") {
     const date = val("rt-date") || today();
     const inputs = [...document.querySelectorAll("[data-rt]")].filter(i => i.value !== "");
@@ -598,6 +663,7 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", async e => {
   const t = e.target;
+  if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
   if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
   if (TEAM_FIELDS[t.id] || t.id === "week") {
     if (t.id === "week") C.settings.week = Number(t.value) || 1;
@@ -619,6 +685,8 @@ document.addEventListener("change", async e => {
   }
   if (t.id === "bm" || t.id === "bg" || t.id === "bgr") { board = { metric: val("bm"), group: val("bg"), grade: val("bgr") }; render(); }
 });
+
+document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; }, true);
 
 // ---------- start ----------
 async function boot() {
