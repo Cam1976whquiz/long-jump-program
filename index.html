@@ -174,9 +174,10 @@ const DAYS = {
 const PLYO = {
   LJ: [["Alternate-leg bounds", "4 × 20 m"], ["Short-approach pop-ups", "6 jumps"], ["Accelerations", "4 × 20 m"]],
   HJ: [["Scissor jumps", "6 jumps"], ["J-curve runs", "4 runs"], ["Single-leg pop-ups", "3 × 5 each leg"]],
-  Both: [["Alternate-leg bounds", "3 × 20 m"], ["J-curve runs", "3 runs"], ["Pop-ups, both events", "4 each"]]
+  Both: [["Alternate-leg bounds", "3 × 20 m"], ["J-curve runs", "3 runs"], ["Pop-ups, both events", "4 each"]],
+  SP: [["Wall drives", "3 × 5 each leg"], ["Accelerations", "4 × 20 m"], ["Flying sprints", "3 × 20 m fly"]]
 };
-const GROUP_NAME = { LJ: "Long Jump", HJ: "High Jump", Both: "Both" };
+const GROUP_NAME = { LJ: "Long Jump", HJ: "High Jump", Both: "Both", SP: "Sprints" };
 // Speed records: [label, unit, lower is better]
 const SPEED = {
   fly10: ["Flying 10", "s", true],
@@ -330,7 +331,7 @@ function viewToday() {
   <p class="muted">Week ${C.settings.week} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
   <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
   <div class="seg" role="group" aria-label="Workout day" style="margin-bottom:1rem">${Object.keys(DAYS).map(k => `<button type="button" data-day="${k}" aria-pressed="${k === day}">Day ${k}</button>`).join("")}</div>
-  <div class="card"><h3>Jumps & plyos first</h3><p class="note">Your ${GROUP_NAME[a.group].toLowerCase()} group work, before the lift.</p>
+  <div class="card"><h3>${a.group === "SP" ? "Sprint work first" : "Jumps & plyos first"}</h3><p class="note">Your ${GROUP_NAME[a.group].toLowerCase()} group work, before the lift.</p>
   <ul class="plyo">${PLYO[a.group].map(([n, d]) => `<li><strong>${n}</strong>: ${d}</li>`).join("")}</ul></div>
   <div class="card"><h3 style="margin-bottom:.6rem">${D.title}</h3>`;
   D.items.forEach((it, i) => {
@@ -353,7 +354,7 @@ function viewToday() {
 }
 
 function viewJumps() {
-  const a = me(); const lj = a.group !== "HJ", hj = a.group !== "LJ";
+  const a = me(); const lj = a.group === "LJ" || a.group === "Both", hj = a.group === "HJ" || a.group === "Both";
   return `<h1>Jumps & speed</h1><p class="muted">Log what you did today. Your coach sees it on the Jump Board.</p>
   ${lj ? `<div class="card"><h3>Long jump</h3><p class="note">Measured distance.</p>
     <div class="grid3"><label>Feet<input type="number" id="ljft" inputmode="numeric" min="0" max="30"></label><label>Inches<input type="number" id="ljin" inputmode="decimal" min="0" max="11.75" step="0.25"></label><label>Approach steps<input type="number" id="ljst" inputmode="numeric" min="2" max="24"></label></div>
@@ -385,9 +386,9 @@ function viewProgress() {
   const vt = bestTest(a.id, "vertical"), fl = bestTest(a.id, "fly");
   return `<h1>${esc(a.name.split(" ")[0])}’s progress</h1><p class="muted">Grade ${a.grade ?? "—"} · ${GROUP_NAME[a.group]}</p>
   <h2>Maxes</h2><div class="scroll"><table><thead><tr><th>Lift</th><th>Tested</th><th class="num">Training max</th></tr></thead><tbody>${lifts}</tbody></table></div>
-  <h2>Best jumps</h2><div class="grid2">
+  ${a.group === "SP" ? "" : `<h2>Best jumps</h2><div class="grid2">
     <div class="card"><p class="muted" style="margin:0">Long jump</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "LJ"))}</p></div>
-    <div class="card"><p class="muted" style="margin:0">High jump</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "HJ"))}</p></div></div>
+    <div class="card"><p class="muted" style="margin:0">High jump</p><p style="font-family:var(--head);font-size:2rem;margin:0">${ftin(best(a.id, "HJ"))}</p></div></div>`}
   <h2>Tests</h2><div class="scroll"><table><thead><tr><th>Test</th><th class="num">Best</th></tr></thead><tbody>
     <tr><td>Vertical</td><td class="num">${vt != null ? vt + " in" : "—"}</td></tr>
     <tr><td>Broad jump</td><td class="num">${ftin(bestTest(a.id, "broad"))}</td></tr>
@@ -412,12 +413,12 @@ const METRICS = {
 };
 function viewBoard() {
   const [label, get, fmt, low] = METRICS[board.metric];
-  const rows = C.roster.filter(a => (board.group === "all" || a.group === board.group || (board.group !== "Both" && a.group === "Both")) && (board.grade === "all" || String(a.grade) === board.grade))
+  const rows = C.roster.filter(a => (board.group === "all" || a.group === board.group || ((board.group === "LJ" || board.group === "HJ") && a.group === "Both")) && (board.grade === "all" || String(a.grade) === board.grade))
     .map(a => ({ a, v: get(a) })).filter(r => r.v != null).sort((x, y) => low ? x.v - y.v : y.v - x.v);
   return `<h1>Leaderboard</h1>
   <div class="grid3" style="margin:.8rem 0 1rem">
     <label>Ranking<select id="bm">${Object.entries(METRICS).map(([k, m]) => `<option value="${k}" ${k === board.metric ? "selected" : ""}>${m[0]}</option>`).join("")}</select></label>
-    <label>Group<select id="bg">${[["all", "Everyone"], ["LJ", "Long Jump"], ["HJ", "High Jump"], ["Both", "Both only"]].map(([k, l]) => `<option value="${k}" ${k === board.group ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label>Group<select id="bg">${[["all", "Everyone"], ["LJ", "Long Jump"], ["HJ", "High Jump"], ["Both", "Both only"], ["SP", "Sprints"]].map(([k, l]) => `<option value="${k}" ${k === board.group ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label>Grade<select id="bgr">${["all", "9", "10", "11", "12"].map(k => `<option value="${k}" ${k === board.grade ? "selected" : ""}>${k === "all" ? "All" : k}</option>`).join("")}</select></label></div>
   ${rows.length ? `<div class="scroll"><table><thead><tr><th></th><th>Athlete</th><th>Group</th><th class="num">${label}</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="rank">${i + 1}</td><td>${esc(r.a.name)}</td><td>${GROUP_NAME[r.a.group]}</td><td class="num">${fmt(r.v)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nobody in this filter has a result yet.</p>`}`;
 }
@@ -433,7 +434,13 @@ function viewCoach() {
   const s = C.settings;
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Current week <input type="number" id="week" min="1" max="20" value="${s.week}" style="width:4.5rem;display:inline-block" aria-label="Current week"></p>
-  <details class="card" open><summary>Attendance</summary><p class="note">One check-in per athlete per day. Today first.</p><div class="scroll"><table><thead><tr><th>Athlete</th>${days.map(d => `<th class="num">${d.slice(5)}</th>`).join("")}<th class="num">7-day</th></tr></thead><tbody>
+  <details class="card" open><summary>Record times</summary><p class="note">Enter times for the whole team, then save once. Times in seconds; drills in meters. Leave blank for anyone who didn’t run.</p>
+    <div class="grid2" style="margin-bottom:.8rem"><label>Date<input type="date" id="rt-date" value="${today()}" max="${today()}"></label>
+    <label>Show<select id="rt-grp">${[["all", "Everyone"], ...Object.entries(GROUP_NAME)].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
+    ${C.roster.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th>${Object.values(SPEED).map(([l, u]) => `<th>${l} (${u === "s" ? "sec" : "m"})</th>`).join("")}</tr></thead><tbody>
+    ${C.roster.map(a => `<tr data-g="${a.group}"><td>${esc(a.name)}<br><span class="muted small">${GROUP_NAME[a.group]}</span></td>${Object.entries(SPEED).map(([k, [l, u]]) => `<td><input type="number" inputmode="decimal" min="0" step="${u === "s" ? "0.01" : "1"}" data-rt="${a.id}|${k}" style="width:5.5rem" aria-label="${esc(a.name)} ${l}"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="err" id="rterr"></p><button class="btn" type="button" id="rtsave">Save all times</button>` : `<p class="muted">Add athletes in the Roster section first.</p>`}</details>
+  <details class="card"><summary>Attendance</summary><p class="note">One check-in per athlete per day. Today first.</p><div class="scroll"><table><thead><tr><th>Athlete</th>${days.map(d => `<th class="num">${d.slice(5)}</th>`).join("")}<th class="num">7-day</th></tr></thead><tbody>
     ${C.roster.map(a => { const n = days.filter(d => C.checkins.some(c => c.athlete_id === a.id && c.check_date === d)); return `<tr><td>${esc(a.name)}</td>${days.map(d => `<td class="num">${n.includes(d) ? "✓" : ""}</td>`).join("")}<td class="num">${n.length}/7</td></tr>`; }).join("")}</tbody></table></div>
     <p class="note">Today: ${C.roster.filter(a => checkedToday(a.id)).length} of ${C.roster.length} checked in. Full history is in Supabase, table jl_checkins.</p></details>
   <details class="card"><summary>Team weights</summary><p class="note">Training max per lift (est. 1RM × 0.90, rounded to 5 lb).</p>
@@ -524,6 +531,19 @@ document.addEventListener("click", async e => {
     t.disabled = false; if (error) return failed(error);
     render(); toast("Saved"); return;
   }
+  if (t.id === "rtsave") {
+    const date = val("rt-date") || today();
+    const inputs = [...document.querySelectorAll("[data-rt]")].filter(i => i.value !== "");
+    if (!inputs.length) return err("rterr", "Enter at least one time or distance.");
+    const bad = inputs.find(i => !(Number(i.value) > 0));
+    if (bad) { bad.focus(); return err("rterr", "Times and distances must be more than 0."); }
+    const rows = inputs.map(i => { const [id, k] = i.dataset.rt.split("|"); return { athlete_id: id, test_date: date, test: k, value: Number(i.value) }; });
+    t.disabled = true; t.textContent = "Saving…";
+    const { error } = await db.from("jl_tests").insert(rows);
+    t.disabled = false; t.textContent = "Save all times";
+    if (error) return failed(error);
+    C.tests.push(...rows); render(); toast(rows.length + " result" + (rows.length > 1 ? "s" : "") + " saved"); return;
+  }
   if (t.id === "srsave") {
     const rows = Object.keys(SPEED).filter(k => val("s-" + k)).map(k => ({ athlete_id: myId, test_date: today(), test: k, value: Number(val("s-" + k)) }));
     if (!rows.length) return err("srerr", "Enter at least one time or distance.");
@@ -578,6 +598,7 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", async e => {
   const t = e.target;
+  if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
   if (TEAM_FIELDS[t.id] || t.id === "week") {
     if (t.id === "week") C.settings.week = Number(t.value) || 1;
     const s = C.settings;
