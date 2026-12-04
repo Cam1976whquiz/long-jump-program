@@ -111,6 +111,19 @@ nav.tabs button[aria-current="page"] { color: var(--ink); border-top-color: var(
 .swatch { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: center; }
 .swatch input[type=color] { width: 3rem; height: 2.4rem; padding: .15rem; }
 @media (max-width: 380px) { .grid3 { grid-template-columns: 1fr 1fr; } }
+/* Our Standard (rotating values) */
+.vals { position: relative; margin: 0 0 1rem; border-radius: 10px; overflow: hidden; background: var(--accent); color: var(--on-accent); border-top: 4px solid var(--primary); }
+.vals-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.vals-track::-webkit-scrollbar { display: none; }
+.val { flex: 0 0 100%; scroll-snap-align: start; padding: .9rem 1.1rem .3rem; }
+.val .kicker { font: 700 .76rem/1 var(--head); letter-spacing: .12em; text-transform: uppercase; color: color-mix(in srgb, var(--primary) 50%, white); }
+.val .word { font: 700 2.5rem/1 var(--head); letter-spacing: .03em; text-transform: uppercase; margin-top: .35rem; display: inline-block; border-bottom: 4px solid var(--primary); padding-bottom: .1rem; }
+.val p { margin: .55rem 0 0; font-size: 1rem; line-height: 1.4; opacity: .93; }
+.vals-dots { display: flex; gap: .1rem; padding: .2rem .8rem .5rem; }
+.vals-dots button { border: 0; background: transparent; padding: .55rem .25rem; cursor: pointer; }
+.vals-dots button::before { content: ""; display: block; width: 22px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.3); transition: background .2s, width .2s; }
+.vals-dots button[aria-current="true"]::before { background: var(--primary); width: 34px; }
+@media (prefers-reduced-motion: reduce) { .vals-dots button::before { transition: none; } }
 /* Announcement */
 .ann { border: 0; border-left: 6px solid var(--primary); background: var(--accent); color: var(--on-accent); }
 .ann .lbl { font: 700 .8rem/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--primary) 55%, white); margin-bottom: .35rem; }
@@ -543,7 +556,8 @@ const TABS = [["today", "Today"], ["jumps", "Jumps"], ["progress", "Progress"], 
 function renderTabs() {
   document.getElementById("tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}>${l}</button>`).join("");
 }
-function render() {
+function render() { renderPage(); if (document.getElementById("vals-track")) showVal(valIdx, false); }
+function renderPage() {
   applyTeam(); renderTabs();
   const v = document.getElementById("view");
   v.className = tab === "coach" ? "wide" : "";
@@ -557,6 +571,43 @@ function render() {
   v.innerHTML = ({ today: viewToday, jumps: viewJumps, progress: viewProgress })[tab]();
 }
 function go(t) { tab = t; render(); window.scrollTo(0, 0); }
+
+// ---------- Our Standard ----------
+const VALUES = [
+  ["Integrity", "Log every set, jump and time honestly. Your numbers only help you when they’re real."],
+  ["Leadership", "Lead the warm-up, coach a teammate through a lift, and set the standard in the weight room."],
+  ["Kindness", "Spot your partner, cheer every PR on the Board, and help the new lifters learn the lifts."],
+  ["Toughness", "Finish the last rep with good form. Show up on the cold days and the day after a bad meet."],
+  ["Perseverance", "Strength takes weeks, not days. Trust the plan from Week 1 to championship week."],
+  ["Teamwork", "Check in, rack your weights, and celebrate every teammate’s PR. Nobody jumps alone."]
+];
+let valIdx = 0, valPausedUntil = 0;
+const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+function valuesBanner() {
+  return `<section class="vals" aria-roledescription="carousel" aria-label="Our Standard">
+    <div class="vals-track" id="vals-track">${VALUES.map(([w, t], i) => `<div class="val" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${VALUES.length}: ${w}"><div class="kicker">Our Standard · ${i + 1} of ${VALUES.length}</div><div class="word">${w}</div><p>${t}</p></div>`).join("")}</div>
+    <div class="vals-dots" role="group" aria-label="Choose a value">${VALUES.map(([w], i) => `<button type="button" data-val="${i}" aria-label="${w}" aria-current="${i === valIdx}"></button>`).join("")}</div>
+  </section>`;
+}
+function showVal(i, smooth) {
+  const tr = document.getElementById("vals-track"); if (!tr) return;
+  valIdx = (i + VALUES.length) % VALUES.length;
+  const left = valIdx * tr.clientWidth;
+  if (typeof tr.scrollTo === "function") tr.scrollTo({ left, behavior: smooth && !reduceMotion() ? "smooth" : "auto" }); else tr.scrollLeft = left;
+  document.querySelectorAll("[data-val]").forEach(b => b.setAttribute("aria-current", String(Number(b.dataset.val) === valIdx)));
+}
+// Rotate every 6 seconds; pauses while someone is touching or reading it, and never moves for reduced-motion users.
+setInterval(() => {
+  if (reduceMotion() || document.hidden || Date.now() < valPausedUntil) return;
+  if (document.getElementById("vals-track")) showVal(valIdx + 1, true);
+}, 6000);
+document.addEventListener("scroll", e => {
+  if (e.target.id !== "vals-track") return;
+  const tr = e.target, i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth));
+  if (i !== valIdx) { valIdx = i; document.querySelectorAll("[data-val]").forEach(b => b.setAttribute("aria-current", String(Number(b.dataset.val) === valIdx))); }
+}, true);
+["pointerdown", "touchstart", "focusin"].forEach(ev => document.addEventListener(ev, e => { if (e.target.closest && e.target.closest(".vals")) valPausedUntil = Date.now() + 12000; }, { capture: true, passive: true }));
+document.addEventListener("pointerover", e => { if (e.target.closest && e.target.closest(".vals")) valPausedUntil = Date.now() + 6000; }, true);
 
 function annBanner() {
   const s = C.settings; if (!s.announcement || !s.announcement.trim()) return "";
@@ -583,7 +634,7 @@ function checkedToday(id) { return C.checkins.some(c => c.athlete_id === id && c
 function savedSet(ex, n) { return C.mySets.find(l => l.log_date === today() && l.exercise === ex && l.set_no === n); }
 function viewToday() {
   const a = me(); const plan = currentPlan(); day = planDay(plan); const D = plan.days[day]; const w = seasonWeek();
-  let h = `${annBanner()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
+  let h = `${annBanner()}${valuesBanner()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
   <p class="muted">Week ${w} · ${PHASES[plan.ph].name}${plan.taper ? " · Championship week" : ""} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
   <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
   <div class="seg" role="group" aria-label="Workout day" style="margin-bottom:1rem">${Object.entries(plan.days).map(([k, Dk]) => `<button type="button" data-day="${k}" aria-pressed="${k === day}">${dayBtn(k, Dk)}</button>`).join("")}</div>
@@ -1019,6 +1070,7 @@ const failed = (e) => { console.warn(e); toast("Didn’t save. Check your connec
 
 document.addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.val != null) { valPausedUntil = Date.now() + 12000; showVal(Number(t.dataset.val), true); return; }
   if (t.dataset.tab) return go(t.dataset.tab);
   if (t.id === "who") { myId = null; LS.set("jl-me", null); C.mySets = []; go("today"); return; }
   if (t.id === "codego") {
