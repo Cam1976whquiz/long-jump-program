@@ -331,12 +331,74 @@ function planDay(plan) {
 }
 const dayBtn = (k, D) => (/^[ABC]$/.test(k) ? "Day " + k : "Lift " + k) + " · " + D.when;
 const setsText = it => { const n = it.sets.length, r = it.sets[0][1], p = it.sets[0][0]; return n + " × " + r + (it.unit === "sec" ? " sec" : "") + (it.lift && p ? " @ " + p + "%" : ""); };
-const PLYO = {
-  LJ: [["Alternate-leg bounds", "4 × 20 m"], ["Short-approach pop-ups", "6 jumps"], ["Accelerations", "4 × 20 m"]],
-  HJ: [["Scissor jumps", "6 jumps"], ["J-curve runs", "4 runs"], ["Single-leg pop-ups", "3 × 5 each leg"]],
-  Both: [["Alternate-leg bounds", "3 × 20 m"], ["J-curve runs", "3 runs"], ["Pop-ups, both events", "4 each"]],
-  SP: [["Wall drives", "3 × 5 each leg"], ["Accelerations", "4 × 20 m"], ["Flying sprints", "3 × 20 m fly"]]
+// ---------- Plyo & sprint blocks (follow the season) ----------
+const PV = {
+  pogo: "https://www.youtube.com/watch?v=j0nl5dWuqN4", snap: "https://www.youtube.com/watch?v=fXWPPaRdybI",
+  broad: "https://www.youtube.com/watch?v=z1IDJMMg024", skipht: "https://www.youtube.com/watch?v=qp7hxfmeePo",
+  bounds: "https://www.youtube.com/watch?v=eIjuMzIFREs", hurdle: "https://www.youtube.com/watch?v=r47D5ITtVf0",
+  latbound: "https://www.youtube.com/watch?v=niEGdFUQ6sY", slbound: "https://www.youtube.com/watch?v=I7ChaipZVM4",
+  ljpop: "https://www.youtube.com/watch?v=5ja9vmYNPeg", ljshort: "https://www.youtube.com/watch?v=bpPKtX5Lkrg",
+  scissor: "https://www.youtube.com/watch?v=PRPvr4Bn-II", jcurve: "https://www.youtube.com/watch?v=-wBdunFVlxk",
+  hjpop: "https://www.youtube.com/watch?v=KUpHOYixdMQ", circle: "https://www.youtube.com/watch?v=wj3yCESGncQ",
+  wall: "https://www.youtube.com/watch?v=MWO1ax1TW_g", askip: "https://www.youtube.com/watch?v=RKmVZe45CJI",
+  fly: "https://www.youtube.com/watch?v=F7BlhM7k5o0", accel: "https://www.youtube.com/watch?v=5_5MH4hWgdw",
+  strides: "https://www.youtube.com/watch?v=rJANqRlXM3w"
 };
+const D = (name, dose, v) => ({ name, dose, video: PV[v] });
+const LIGHT = [D("Strides", "4 × 60 m, relaxed", "strides"), D("A-skips", "2 × 20 m", "askip")];
+const PLYO_BANDS = {
+  b1: { contacts: "40–60 ground contacts", note: "Weeks 1–2: learn to land. Quiet, soft landings." },
+  b2: { contacts: "60–80 ground contacts", note: "Weeks 3–4: add bounds and hurdle hops." },
+  b3: { contacts: "80–100 ground contacts", note: "Weeks 5–6: most jumping of the season." },
+  b4: { contacts: "60–80 ground contacts, max effort", note: "Weeks 7–8: fewer reps, every one all-out." },
+  in1: { contacts: "About 40–50 ground contacts", note: "In season, Monday: quality over quantity." },
+  in2: { contacts: "About 20 ground contacts", note: "In season, Wednesday: light and fast. Meet Friday." },
+  taper: { contacts: "Strides only", note: "Championship week: stay fresh." }
+};
+const PLYO_PLAN = {
+  LJ: {
+    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Snap-downs", "3 × 3", "snap"), D("Broad jump, stick the landing", "3 × 3", "broad"), D("Skips for height", "2 × 20 m", "skipht"), D("Accelerations", "4 × 20 m", "accel")],
+    b2: [D("Pogo hops", "2 × 10", "pogo"), D("Alternate-leg bounds", "3 × 20 m", "bounds"), D("Low hurdle hops", "3 × 5", "hurdle"), D("Lateral bounds", "2 × 5 each side", "latbound"), D("Accelerations", "6 × 20 m + 3 × 30 m", "accel")],
+    b3: [D("Single-leg bounds", "3 × 5 each leg", "slbound"), D("Alternate-leg bounds", "3 × 30 m", "bounds"), D("Short-approach pop-ups", "6 jumps", "ljpop"), D("Hurdle hops", "3 × 5", "hurdle"), D("Sprints", "4 × 30 m + 3 × 20 m fly", "fly")],
+    b4: [D("Bounds for distance", "4 × 6 bounds, measure them", "bounds"), D("4–6 step pop-ups", "6 jumps", "ljpop"), D("Short-approach jumps into the pit", "4 jumps", "ljshort"), D("Sprints", "3 × 30 m + 3 × 20 m fly", "fly")],
+    in1: [D("Short-approach pop-ups", "4–6 jumps", "ljpop"), D("Alternate-leg bounds", "2 × 20 m", "bounds"), D("Accelerations", "4 × 20 m", "accel"), D("Flying sprints", "2 × 20 m fly", "fly")],
+    in2: [...LIGHT, D("Pop-ups, easy", "3 jumps", "ljpop")]
+  },
+  HJ: {
+    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Snap-downs", "3 × 3", "snap"), D("Skips for height", "2 × 20 m", "skipht"), D("Scissor jumps, low bar", "6 jumps", "scissor"), D("Accelerations", "4 × 20 m", "accel")],
+    b2: [D("Pogo hops", "2 × 10", "pogo"), D("Low hurdle hops", "3 × 5", "hurdle"), D("Lateral bounds", "2 × 5 each side", "latbound"), D("Circle runs", "4 circles", "circle"), D("Scissor jumps", "6 jumps", "scissor")],
+    b3: [D("Single-leg pop-ups, takeoff leg", "3 × 5", "hjpop"), D("J-curve runs", "4 runs", "jcurve"), D("Hurdle hops", "3 × 5", "hurdle"), D("Short-approach pop-ups", "6 jumps", "hjpop"), D("Flying sprints", "3 × 20 m fly", "fly")],
+    b4: [D("J-curve runs with takeoff", "4 runs", "jcurve"), D("Short-approach jumps over the bar", "6 jumps", "hjpop"), D("Single-leg pop-ups", "2 × 5", "hjpop"), D("Flying sprints", "3 × 20 m fly", "fly")],
+    in1: [D("J-curve runs", "3 runs", "jcurve"), D("Short-approach pop-ups", "4–6 jumps", "hjpop"), D("Skips for height", "2 × 20 m", "skipht"), D("Accelerations", "3 × 20 m", "accel")],
+    in2: [...LIGHT, D("J-curve runs, easy", "2 runs", "jcurve")]
+  },
+  Both: {
+    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Snap-downs", "3 × 3", "snap"), D("Broad jump, stick the landing", "3 × 3", "broad"), D("Skips for height", "2 × 20 m", "skipht"), D("Scissor jumps, low bar", "4 jumps", "scissor")],
+    b2: [D("Alternate-leg bounds", "2 × 20 m", "bounds"), D("Low hurdle hops", "3 × 5", "hurdle"), D("Lateral bounds", "2 × 5 each side", "latbound"), D("Circle runs", "3 circles", "circle"), D("Accelerations", "4 × 20 m", "accel")],
+    b3: [D("Single-leg bounds", "2 × 5 each leg", "slbound"), D("Long jump pop-ups", "4 jumps", "ljpop"), D("J-curve runs", "3 runs", "jcurve"), D("High jump pop-ups", "4 jumps", "hjpop"), D("Flying sprints", "3 × 20 m fly", "fly")],
+    b4: [D("Bounds for distance", "3 × 6 bounds", "bounds"), D("Long jump pop-ups", "4 jumps", "ljpop"), D("J-curve runs with takeoff", "3 runs", "jcurve"), D("Flying sprints", "3 × 20 m fly", "fly")],
+    in1: [D("Long jump pop-ups", "4 jumps", "ljpop"), D("J-curve runs", "3 runs", "jcurve"), D("Alternate-leg bounds", "2 × 20 m", "bounds"), D("Accelerations", "3 × 20 m", "accel")],
+    in2: [...LIGHT, D("Pop-ups, easy", "2 each event", "ljpop")]
+  },
+  SP: {
+    b1: [D("A-skips", "2 × 20 m", "askip"), D("Wall drives", "3 × 5 each leg", "wall"), D("Pogo hops", "2 × 10", "pogo"), D("Accelerations", "4–6 × 20 m", "accel")],
+    b2: [D("A-skips", "2 × 20 m", "askip"), D("Wall drives", "3 × 5 each leg", "wall"), D("Alternate-leg bounds", "2 × 20 m", "bounds"), D("Accelerations", "6 × 20 m + 3 × 30 m", "accel")],
+    b3: [D("A-skips", "2 × 20 m", "askip"), D("Alternate-leg bounds", "3 × 30 m", "bounds"), D("Accelerations", "4 × 30 m", "accel"), D("Flying sprints", "3 × 20 m fly", "fly")],
+    b4: [D("A-skips", "2 × 20 m", "askip"), D("Bounds for distance", "3 × 6 bounds", "bounds"), D("Accelerations", "3 × 30 m", "accel"), D("Flying sprints, max effort", "3 × 20 m fly", "fly")],
+    in1: [D("A-skips", "2 × 20 m", "askip"), D("Accelerations", "4 × 20 m", "accel"), D("Flying sprints", "2–3 × 20 m fly", "fly")],
+    in2: [...LIGHT, D("Accelerations, easy", "2 × 20 m", "accel")]
+  }
+};
+function plyoBlock(group, w, dayKey, taper) {
+  const g = PLYO_PLAN[group] ? group : "LJ";
+  let band = w <= 2 ? "b1" : w <= 4 ? "b2" : w <= 6 ? "b3" : w <= 8 ? "b4" : (dayKey === "1" ? "in1" : "in2");
+  if (w > 8 && taper) band = "taper";
+  const items = band === "taper" ? LIGHT : PLYO_PLAN[g][band];
+  const info = PLYO_BANDS[band];
+  const SP_NOTE = { b1: "Weeks 1–2: sharp drills and short sprints.", b2: "Weeks 3–4: a little more sprint volume.", b3: "Weeks 5–6: add flying sprints at top speed.", b4: "Weeks 7–8: fewer reps, every one all-out.", in1: "In season, Monday: short and fast." };
+  return { band, items, note: group === "SP" && SP_NOTE[band] ? SP_NOTE[band] : info.note, contacts: group === "SP" && band !== "taper" ? "Sprint focus, light jumping" : info.contacts };
+}
+const plyoList = items => `<ul class="plyo">${items.map(it => `<li><strong>${it.name}</strong>: ${it.dose}${it.video ? ` <a class="demo" href="${it.video}" target="_blank" rel="noopener">Watch demo</a>` : ""}</li>`).join("")}</ul>`;
 const GROUP_NAME = { LJ: "Long Jump", HJ: "High Jump", Both: "Both", SP: "Sprints" };
 // Speed records: [label, unit, lower is better]
 const SPEED = {
@@ -526,8 +588,8 @@ function viewToday() {
   <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
   <div class="seg" role="group" aria-label="Workout day" style="margin-bottom:1rem">${Object.entries(plan.days).map(([k, Dk]) => `<button type="button" data-day="${k}" aria-pressed="${k === day}">${dayBtn(k, Dk)}</button>`).join("")}</div>
   <p class="note" style="margin:-.4rem 0 1rem">${plan.note}</p>
-  <div class="card"><h3>${a.group === "SP" ? "Sprint work first" : "Jumps & plyos first"}</h3><p class="note">Your ${GROUP_NAME[a.group].toLowerCase()} group work, before the lift.</p>
-  <ul class="plyo">${PLYO[a.group].map(([n, d]) => `<li><strong>${n}</strong>: ${d}</li>`).join("")}</ul></div>
+  ${(() => { const pb = plyoBlock(a.group, w, day, plan.taper); return `<div class="card"><h3>${a.group === "SP" ? "Sprint work first" : "Jumps & plyos first"}</h3><p class="note">${GROUP_NAME[a.group]} group, before the lift. <strong>${pb.contacts}.</strong> ${pb.note} Full rest between reps; stop a set if landings get loud or sloppy.</p>
+  ${plyoList(pb.items)}</div>`; })()}
   <div class="card"><h3 style="margin-bottom:.6rem">${D.title}</h3>`;
   D.items.forEach((it, i) => {
     const tm = it.lift ? trainingMax(a.maxes[it.lift]) : null;
@@ -838,7 +900,7 @@ function coachSignIn() {
   <label>Password<input type="password" id="cpass" autocomplete="current-password"></label>
   <p class="err" id="cerr"></p><button class="btn big" type="button" id="csignin">Sign in</button></div>`;
 }
-let preview = { week: null, open: false };
+let preview = { week: null, open: false, grp: "LJ" };
 function seasonSection() {
   const s = C.settings, w = seasonWeek(), pw = preview.week || w, plan = buildPlan(pw, phaseOf(pw) === "in" && !!s.taper);
   const auto = !!s.program_start;
@@ -854,6 +916,10 @@ function seasonSection() {
     <label style="max-width:14rem">Week<select id="sp-prev">${Array.from({ length: Math.max(12, w + 1) }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === pw ? "selected" : ""}>Week ${n}${n === w ? " (now)" : ""}</option>`).join("")}</select></label>
     <p class="note" style="margin-top:.5rem">${PHASES[plan.ph].name}. ${plan.note} Percentages are of each athlete’s training max.</p>
     ${Object.entries(plan.days).map(([k, D]) => `<div class="scroll"><table><thead><tr><th colspan="2">${D.title} · ${D.when}</th></tr></thead><tbody>${D.items.map(it => `<tr><td>${it.ex}${it.video ? ` <a class="demo" href="${it.video}" target="_blank" rel="noopener">demo</a>` : ""}</td><td class="num">${setsText(it)}</td></tr>`).join("")}</tbody></table></div>`).join("")}
+    <h3 style="margin:1.1rem 0 .5rem">Plyo & sprint block, week ${pw}</h3>
+    <label style="max-width:14rem">Group<select id="sp-grp">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}" ${k === preview.grp ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    ${[...new Set(Object.keys(plan.days).map(k => plyoBlock(preview.grp, pw, k, plan.taper).band))].map(b => { const k = Object.keys(plan.days).find(x => plyoBlock(preview.grp, pw, x, plan.taper).band === b); const pb = plyoBlock(preview.grp, pw, k, plan.taper);
+      return `<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th colspan="2">${plan.ph === "in" ? plan.days[k].when + ": " : "Every lift day: "}${pb.contacts}</th></tr></thead><tbody>${pb.items.map(it => `<tr><td>${it.name} <a class="demo" href="${it.video}" target="_blank" rel="noopener">demo</a></td><td class="num">${it.dose}</td></tr>`).join("")}</tbody></table></div>`; }).join("")}
   </details>`;
 }
 function meetSection() {
@@ -1193,6 +1259,7 @@ document.addEventListener("change", async e => {
   if (t.id === "chart-cat") { chartCat = t.value; render(); return; }
   if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
   if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
+  if (t.id === "sp-grp") { preview.grp = t.value; preview.open = true; render(); return; }
   if (t.id === "sp-prev") { preview.week = Number(t.value); preview.open = true; render(); return; }
   if (t.id === "sp-start" || t.id === "sp-taper") {
     const change = t.id === "sp-start" ? { program_start: t.value || null } : { taper: t.checked };
