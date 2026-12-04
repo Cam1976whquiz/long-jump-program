@@ -506,6 +506,63 @@ const MEET_EVENTS = {
   LJ: ["Long jump", "ftin", false], TJ: ["Triple jump", "ftin", false], HJ: ["High jump", "ftin", false],
   m100: ["100 m", "s", true], m200: ["200 m", "s", true], m400: ["400 m", "s", true]
 };
+// ---------- Export ----------
+const ftinTxt = v => v == null ? "" : Math.floor(v / 12) + "' " + (Math.round((v % 12) * 4) / 4) + '"';
+async function fetchAll(table, cols, dateCol, from, to) {
+  const out = []; const page = 1000;
+  for (let i = 0; ; i += page) {
+    let q = db.from(table).select(cols);
+    if (dateCol && from) q = q.gte(dateCol, from);
+    if (dateCol && to) q = q.lte(dateCol, to);
+    if (dateCol) q = q.order(dateCol, { ascending: true });
+    const { data, error } = await q.range(i, i + page - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < page) break;
+  }
+  return out;
+}
+const EXPORTS = [
+  { key: "roster", name: "Roster & maxes", async rows(f, t, P) {
+      return P.roster.map(r => { const a = toAthlete(r), o = { Athlete: r.name, Grade: r.grade ?? "", "Event group": GROUP_NAME[r.event_group] || r.event_group, Active: r.active ? "Yes" : "No" };
+        Object.entries(LIFTS).forEach(([k, l]) => { o[l + " test"] = a.maxes[k].method === "none" ? "" : a.maxes[k].method; o[l + " lb"] = a.maxes[k].value || ""; o[l + " training max"] = trainingMax(a.maxes[k]) ?? ""; });
+        return o; }); } },
+  { key: "attendance", name: "Attendance", async rows(f, t, P) {
+      return (await fetchAll("jl_checkins", "athlete_id,check_date,week,day,event_group", "check_date", f, t)).map(r => ({ Date: r.check_date, Athlete: P.name(r.athlete_id), Grade: P.grade(r.athlete_id), "Event group": GROUP_NAME[r.event_group] || r.event_group || "", Week: r.week ?? "", Day: r.day || "" })); } },
+  { key: "sets", name: "Lift sets", async rows(f, t, P) {
+      return (await fetchAll("jl_sets", "athlete_id,log_date,week,day,exercise,set_no,weight_lb,reps", "log_date", f, t)).map(r => ({ Date: r.log_date, Athlete: P.name(r.athlete_id), Week: r.week ?? "", Day: r.day || "", Exercise: r.exercise, Set: r.set_no, "Weight (lb)": r.weight_lb ?? "", Reps: r.reps ?? "" })); } },
+  { key: "jumps", name: "Practice jumps", async rows(f, t, P) {
+      return (await fetchAll("jl_jumps", "athlete_id,jump_date,kind,inches,attempts,approach_steps", "jump_date", f, t)).map(r => ({ Date: r.jump_date, Athlete: P.name(r.athlete_id), Event: r.kind === "LJ" ? "Long jump" : "High jump", Mark: ftinTxt(Number(r.inches)), "Total inches": Number(r.inches), Attempts: r.attempts || "", "Approach steps": r.approach_steps ?? "" })); } },
+  { key: "tests", name: "Speed records & tests", async rows(f, t, P) {
+      return (await fetchAll("jl_tests", "athlete_id,test_date,test,value", "test_date", f, t)).map(r => { const [l, u] = TEST_NAME[r.test] || [r.test, ""]; const v = Number(r.value);
+        return { Date: r.test_date, Athlete: P.name(r.athlete_id), Test: l, Result: v, Unit: u === "s" ? "seconds" : u === "m" ? "meters" : "inches", Mark: (r.test === "broad" || r.test === "triple") ? ftinTxt(v) : "" }; }); } },
+  { key: "speed", name: "Plyos & sprints", async rows(f, t, P) {
+      return (await fetchAll("jl_speed", "athlete_id,log_date,contacts,sprint,seconds", "log_date", f, t)).map(r => ({ Date: r.log_date, Athlete: P.name(r.athlete_id), "Plyo contacts": r.contacts ?? "", Sprint: r.sprint || "", "Time (sec)": r.seconds ?? "" })); } },
+  { key: "meets", name: "Meet results", async rows(f, t, P) {
+      return (await fetchAll("jl_meets", "athlete_id,meet_date,meet_name,event,mark,place", "meet_date", f, t)).map(r => { const [l, u] = MEET_EVENTS[r.event] || [r.event, ""]; const v = Number(r.mark);
+        return { Date: r.meet_date, Meet: r.meet_name, Athlete: P.name(r.athlete_id), Event: l, Mark: u === "ftin" ? ftinTxt(v) : v.toFixed(2), "Result (inches or sec)": v, Place: r.place ?? "" }; }); } },
+  { key: "maxlog", name: "Max changes", async rows(f, t, P) {
+      let q = db.from("jl_max_log").select("athlete_id,lift,method,lb,old_method,old_lb,created_at").order("created_at", { ascending: true });
+      if (f) q = q.gte("created_at", f); if (t) q = q.lte("created_at", t + "T23:59:59");
+      const { data, error } = await q.range(0, 4999); if (error) throw error;
+      return data.map(r => ({ "Date & time": new Date(r.created_at).toLocaleString(), Athlete: P.name(r.athlete_id), Lift: LIFTS[r.lift] || r.lift, "Was": r.old_lb ? r.old_method + " " + r.old_lb : "", "Changed to": r.method + " " + r.lb, "Changed by": "Athlete" })); } }
+];
+async function exportPrep() {
+  const { data, error } = await db.from("jl_roster").select("*").order("name"); if (error) throw error;
+  const byId = Object.fromEntries(data.map(r => [r.id, r]));
+  return { roster: data, name: id => (byId[id] || {}).name || "Unknown", grade: id => (byId[id] || {}).grade ?? "" };
+}
+function csvOf(rows) {
+  if (!rows.length) return "";
+  const cols = Object.keys(rows[0]); const q = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return "\ufeff" + [cols.map(q).join(","), ...rows.map(r => cols.map(c => q(r[c])).join(","))].join("\r\n");
+}
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+const exportName = (what, ext) => "Duncan-Jumps-" + what + "-" + today() + "." + ext;
+
 const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 // ---------- PRs ----------
@@ -752,6 +809,12 @@ function viewCoach() {
     <div class="grid3"><label>Name<input id="nn" autocomplete="off"></label><label>Grade<select id="ng">${[9, 10, 11, 12].map(g => `<option>${g}</option>`).join("")}</select></label><label>Group<select id="ngr">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
     <p class="err" id="nerr"></p><button class="btn" type="button" id="nadd">Add athlete</button>
     <p class="note" style="margin-top:.8rem">Remove hides an athlete from the app but keeps their logged data in Supabase.</p></details>
+  <details class="card" id="expbox"><summary>Download data</summary><p class="note">Download your team’s data to open in Excel or Google Sheets. Leave the dates blank for everything. Good as a backup too.</p>
+    <div class="grid2" style="margin-bottom:.8rem"><label>From<input type="date" id="ex-from" max="${today()}"></label><label>To<input type="date" id="ex-to" max="${today()}"></label></div>
+    <button class="btn" type="button" id="ex-all">Download everything (Excel file)</button>
+    <p class="note" style="margin:.9rem 0 .4rem">Or one kind at a time (CSV file):</p>
+    <div class="row">${EXPORTS.map(e => `<button class="btn ghost small" type="button" data-ex="${e.key}">${e.name}</button>`).join("")}</div>
+    <p class="err" id="exerr"></p></details>
   <details class="card"><summary>Warm-up & rules</summary>
     <p><strong>Warm-up (10 min):</strong> jog or skips, leg swings, walking lunges with reach, glute bridges, A-skips, 2 light sets of the first lift.</p>
     <ul><li>Plyos before lifting, on grass, turf or runway.</li><li>Spotter on every squat and bench set.</li><li>Pain that changes how you move: stop and see the trainer.</li><li>Check in every day you lift.</li></ul></details>
@@ -863,6 +926,32 @@ document.addEventListener("click", async e => {
     const oldTm = trainingMax(a.maxes[k]);
     a.maxes[k] = { method: m, value: lb }; render();
     if (oldTm && tm > oldTm) celebrateMax(a.name, k, oldTm, tm); else toast("Saved: " + LIFTS[k] + " training max " + tm + " lb"); return;
+  }
+  if (t.id === "ex-all" || t.dataset.ex) {
+    const from = val("ex-from"), to = val("ex-to");
+    if (from && to && from > to) return err("exerr", "The From date is after the To date.");
+    err("exerr", ""); const label = t.textContent; t.disabled = true; t.textContent = "Preparing…";
+    try {
+      const P = await exportPrep();
+      if (t.dataset.ex) {
+        const e = EXPORTS.find(x => x.key === t.dataset.ex), rows = await e.rows(from, to, P);
+        if (!rows.length) { err("exerr", "No " + e.name.toLowerCase() + " in those dates."); }
+        else { saveBlob(new Blob([csvOf(rows)], { type: "text/csv;charset=utf-8" }), exportName(e.name.replace(/[^A-Za-z]+/g, "-"), "csv")); toast(rows.length + " rows downloaded"); }
+      } else {
+        if (!window.XLSX) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js");
+        const wb = XLSX.utils.book_new(); let total = 0;
+        for (const e of EXPORTS) {
+          let rows; try { rows = await e.rows(from, to, P); } catch (x) { console.warn(e.key, x); rows = []; }
+          total += rows.length;
+          const ws = rows.length ? XLSX.utils.json_to_sheet(rows) : XLSX.utils.aoa_to_sheet([["No " + e.name.toLowerCase() + " in these dates"]]);
+          if (rows.length) ws["!cols"] = Object.keys(rows[0]).map(c => ({ wch: Math.min(28, Math.max(c.length, ...rows.slice(0, 200).map(r => String(r[c] ?? "").length)) + 2) }));
+          XLSX.utils.book_append_sheet(wb, ws, e.name.slice(0, 31));
+        }
+        XLSX.writeFile(wb, exportName(from || to ? (from || "start") + "-to-" + (to || "today") : "all", "xlsx"));
+        toast(total + " rows downloaded");
+      }
+    } catch (x) { console.warn(x); err("exerr", "Download didn’t work. Check your connection, or try one CSV at a time."); }
+    t.disabled = false; t.textContent = label; return;
   }
   if (t.id === "ann-post" || t.id === "ann-clear") {
     const text = t.id === "ann-clear" ? "" : val("ann-text").trim();
