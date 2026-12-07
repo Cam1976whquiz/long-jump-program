@@ -573,7 +573,7 @@ function renderPage() {
 function go(t) { tab = t; render(); window.scrollTo(0, 0); }
 
 // ---------- Our Standard ----------
-const VALUES = [
+const DEFAULT_VALUES = [
   ["Integrity", "Log every set, jump and time honestly. Your numbers only help you when they’re real."],
   ["Leadership", "Lead the warm-up, coach a teammate through a lift, and set the standard in the weight room."],
   ["Kindness", "Spot your partner, cheer every PR on the Board, and help the new lifters learn the lifts."],
@@ -582,15 +582,24 @@ const VALUES = [
   ["Teamwork", "Check in, rack your weights, and celebrate every teammate’s PR. Nobody jumps alone."]
 ];
 let valIdx = 0, valPausedUntil = 0;
+function currentValues() {
+  const v = C.settings.values_list;
+  return Array.isArray(v) && v.length ? v.filter(x => x && x.word).map(x => [x.word, x.text || ""]) : DEFAULT_VALUES;
+}
+const valuesOn = () => C.settings.show_values !== false;
 const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
-function valuesBanner() {
+function valuesBanner(force) {
+  const VALUES = currentValues();
+  if ((!valuesOn() && !force) || !VALUES.length) return "";
+  if (valIdx >= VALUES.length) valIdx = 0;
   return `<section class="vals" aria-roledescription="carousel" aria-label="Our Standard">
-    <div class="vals-track" id="vals-track">${VALUES.map(([w, t], i) => `<div class="val" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${VALUES.length}: ${w}"><div class="kicker">Our Standard · ${i + 1} of ${VALUES.length}</div><div class="word">${w}</div><p>${t}</p></div>`).join("")}</div>
-    <div class="vals-dots" role="group" aria-label="Choose a value">${VALUES.map(([w], i) => `<button type="button" data-val="${i}" aria-label="${w}" aria-current="${i === valIdx}"></button>`).join("")}</div>
+    <div class="vals-track" id="vals-track">${VALUES.map(([w, t], i) => `<div class="val" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${VALUES.length}: ${esc(w)}"><div class="kicker">Our Standard · ${i + 1} of ${VALUES.length}</div><div class="word">${esc(w)}</div><p>${esc(t)}</p></div>`).join("")}</div>
+    <div class="vals-dots" role="group" aria-label="Choose a value">${VALUES.map(([w], i) => `<button type="button" data-val="${i}" aria-label="${esc(w)}" aria-current="${i === valIdx}"></button>`).join("")}</div>
   </section>`;
 }
 function showVal(i, smooth) {
   const tr = document.getElementById("vals-track"); if (!tr) return;
+  const VALUES = currentValues();
   valIdx = (i + VALUES.length) % VALUES.length;
   const left = valIdx * tr.clientWidth;
   if (typeof tr.scrollTo === "function") tr.scrollTo({ left, behavior: smooth && !reduceMotion() ? "smooth" : "auto" }); else tr.scrollLeft = left;
@@ -952,6 +961,29 @@ function coachSignIn() {
   <p class="err" id="cerr"></p><button class="btn big" type="button" id="csignin">Sign in</button></div>`;
 }
 let preview = { week: null, open: false, grp: "LJ" };
+let valEdit = null, valOpen = false;
+function readValRows() {
+  return [...document.querySelectorAll("[data-vw]")].map(i => ({ word: i.value, text: (document.querySelector(`[data-vt="${i.dataset.vw}"]`) || {}).value || "" }));
+}
+function valuesSection() {
+  if (!valEdit) valEdit = currentValues().map(([word, text]) => ({ word, text }));
+  return `<details class="card" id="valbox" ${valOpen ? "open" : ""}><summary>Our Standard banner</summary>
+    <p class="note">The rotating banner at the top of every athlete’s Today page. Change the words, rewrite the lines, add or remove values (up to 8), then tap Save.</p>
+    <label style="display:flex;grid-template-columns:none;align-items:center;gap:.5rem;font-weight:600;margin-bottom:.8rem"><input type="checkbox" id="val-show" style="width:auto" ${valuesOn() ? "checked" : ""}> Show the banner to athletes</label>
+    ${valEdit.map((v, i) => `<div class="card" style="padding:.7rem;margin-bottom:.6rem">
+      <div class="row spread" style="flex-wrap:nowrap"><label style="flex:1">Word ${i + 1}<input data-vw="${i}" value="${esc(v.word)}" maxlength="20" placeholder="Example: Discipline"></label>
+      <div class="row" style="flex-wrap:nowrap;gap:.25rem;align-self:end">
+        <button class="btn ghost small" type="button" data-vmove="${i}|-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(v.word || "this value")} up">↑</button>
+        <button class="btn ghost small" type="button" data-vmove="${i}|1" ${i === valEdit.length - 1 ? "disabled" : ""} aria-label="Move ${esc(v.word || "this value")} down">↓</button>
+        <button class="btn ghost small" type="button" data-vdel="${i}" style="color:var(--bad)" aria-label="Remove ${esc(v.word || "this value")}">Remove</button></div></div>
+      <label style="margin-top:.5rem">What it means in our program<textarea data-vt="${i}" maxlength="160" style="min-height:3.6rem">${esc(v.text)}</textarea></label></div>`).join("")}
+    <div class="row">${valEdit.length < 8 ? `<button class="btn ghost" type="button" id="val-add">+ Add a value</button>` : ""}<button class="btn ghost" type="button" id="val-reset">Back to the original six</button></div>
+    <p class="err" id="valerr"></p><button class="btn" type="button" id="val-save">Save banner</button>
+    <h3 style="margin:1.1rem 0 .5rem">How athletes see it now</h3>
+    ${valuesBanner(true) || `<p class="muted">No values yet.</p>`}
+    ${valuesOn() ? "" : `<p class="note">The banner is turned off, so athletes don’t see it.</p>`}
+  </details>`;
+}
 function seasonSection() {
   const s = C.settings, w = seasonWeek(), pw = preview.week || w, plan = buildPlan(pw, phaseOf(pw) === "in" && !!s.taper);
   const auto = !!s.program_start;
@@ -1012,6 +1044,7 @@ function viewCoach() {
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
   ${seasonSection()}
+  ${valuesSection()}
   <details class="card" open><summary>Announcement</summary><p class="note">Shows at the top of every athlete’s Today and Jumps pages until you clear it.</p>
     <textarea id="ann-text" maxlength="400" placeholder="Example: Bus leaves 2:45 Friday. Bring spikes.">${esc(s.announcement || "")}</textarea>
     <div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="ann-post">Post announcement</button><button class="btn ghost" type="button" id="ann-clear">Clear</button>
@@ -1191,6 +1224,27 @@ document.addEventListener("click", async e => {
     } catch (x) { console.warn(x); err("exerr", "Download didn’t work. Check your connection, or try one CSV at a time."); }
     t.disabled = false; t.textContent = label; return;
   }
+  if (t.dataset.vmove || t.dataset.vdel != null || t.id === "val-add" || t.id === "val-reset") {
+    valEdit = readValRows(); valOpen = true;
+    if (t.dataset.vmove) { const [i, d] = t.dataset.vmove.split("|").map(Number), j = i + d; if (j >= 0 && j < valEdit.length) [valEdit[i], valEdit[j]] = [valEdit[j], valEdit[i]]; }
+    else if (t.dataset.vdel != null) valEdit.splice(Number(t.dataset.vdel), 1);
+    else if (t.id === "val-add") valEdit.push({ word: "", text: "" });
+    else if (confirm("Replace the banner with the original six values? Your edits won’t be saved.")) valEdit = DEFAULT_VALUES.map(([word, text]) => ({ word, text }));
+    render(); return;
+  }
+  if (t.id === "val-save") {
+    const rows = readValRows().map(r => ({ word: r.word.trim().replace(/\s+/g, " "), text: r.text.trim().replace(/\s+/g, " ") }));
+    valEdit = rows; valOpen = true;
+    const filled = rows.filter(r => r.word || r.text);
+    if (!filled.length) return err("valerr", "Add at least one value, or turn the banner off.");
+    const noWord = filled.findIndex(r => !r.word); if (noWord >= 0) return err("valerr", "Value " + (rows.indexOf(filled[noWord]) + 1) + " needs a word.");
+    const noText = filled.findIndex(r => !r.text); if (noText >= 0) return err("valerr", filled[noText].word + " needs a line about what it means.");
+    t.disabled = true;
+    const { error } = await db.from("jl_settings").update({ values_list: filled }).eq("id", 1);
+    t.disabled = false;
+    if (error) { console.warn(error); return err("valerr", "Didn’t save. Make sure you ran the banner update in Supabase, then try again."); }
+    C.settings.values_list = filled; valEdit = filled.map(r => ({ ...r })); valIdx = 0; render(); toast("Banner saved for everyone"); return;
+  }
   if (t.id === "sp-clear") {
     const { error } = await db.from("jl_settings").update({ program_start: null, week: seasonWeek() }).eq("id", 1);
     if (error) return failed(error);
@@ -1311,6 +1365,12 @@ document.addEventListener("change", async e => {
   if (t.id === "chart-cat") { chartCat = t.value; render(); return; }
   if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
   if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
+  if (t.id === "val-show") {
+    valEdit = readValRows(); valOpen = true;
+    const { error } = await db.from("jl_settings").update({ show_values: t.checked }).eq("id", 1);
+    if (error) { t.checked = !t.checked; console.warn(error); return err("valerr", "Didn’t save. Make sure you ran the banner update in Supabase, then try again."); }
+    C.settings.show_values = t.checked; render(); toast(t.checked ? "Banner on for athletes" : "Banner hidden from athletes"); return;
+  }
   if (t.id === "sp-grp") { preview.grp = t.value; preview.open = true; render(); return; }
   if (t.id === "sp-prev") { preview.week = Number(t.value); preview.open = true; render(); return; }
   if (t.id === "sp-start" || t.id === "sp-taper") {
@@ -1343,7 +1403,7 @@ document.addEventListener("change", async e => {
   if (t.id === "bm" || t.id === "bg" || t.id === "bgr") { board = { metric: val("bm"), group: val("bg"), grade: val("bgr") }; render(); }
 });
 
-document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; }, true);
+document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; if (e.target.id === "valbox") valOpen = e.target.open; }, true);
 
 // ---------- start ----------
 async function boot() {
