@@ -126,6 +126,21 @@ nav.tabs button[aria-current="page"] { color: var(--ink); border-top-color: var(
 table.sticky1 th:first-child, table.sticky1 td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); min-width: 7.5rem; max-width: 9.5rem; white-space: normal; box-shadow: 1px 0 0 var(--line), 6px 0 8px -6px rgba(0,0,0,.35); }
 table.sticky1 thead th:first-child { z-index: 2; }
 table.sticky1 td:first-child { font-weight: 600; }
+/* Rest timer */
+.rest { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 3.35rem); z-index: 7; display: flex; justify-content: center; pointer-events: none; }
+.rest[hidden] { display: none; }
+.rest .bar { pointer-events: auto; width: 100%; max-width: 560px; background: var(--accent); color: var(--on-accent); border-top: 3px solid var(--primary); padding: .5rem .75rem .55rem; position: relative; overflow: hidden; box-shadow: 0 -4px 14px rgba(0,0,0,.18); }
+.rest .fill { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--primary); }
+.rest .row1 { display: flex; align-items: center; gap: .6rem; }
+.rest .time { font: 700 2rem/1 var(--head); font-variant-numeric: tabular-nums; min-width: 3.6rem; }
+.rest .row1 > button { flex: none; padding: .45rem .45rem; }
+.rest .lbl { flex: 1; min-width: 0; font-size: .82rem; line-height: 1.25; }
+.rest .lbl strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .92rem; line-height: 1.2; }
+.rest button { background: rgba(255,255,255,.12); color: var(--on-accent); border: 1px solid rgba(255,255,255,.4); border-radius: 7px; padding: .45rem .5rem; font-weight: 700; font-size: .85rem; cursor: pointer; touch-action: manipulation; }
+.rest .go { background: var(--primary); }
+.rest .go .time { font-size: 1.7rem; }
+body.resting main { padding-bottom: 11rem; }
+body.resting .toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 9rem); }
 /* Our Standard (rotating values) */
 .vals { position: relative; margin: 0 0 1rem; border-radius: 10px; overflow: hidden; background: var(--accent); color: var(--on-accent); border-top: 4px solid var(--primary); }
 .vals-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
@@ -211,6 +226,7 @@ textarea { font: inherit; color: inherit; background: var(--paper); border: 1px 
 <nav class="tabs" aria-label="App sections"><div class="inner" id="tabs"></div></nav>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="celebrate"></div>
+<div class="rest" id="rest" hidden role="timer" aria-live="off"></div>
 
 <script>
 // ===================== SUPABASE CONFIG =====================
@@ -618,6 +634,50 @@ document.addEventListener("input", e => {
   const k = e.target.dataset && (e.target.dataset.w || e.target.dataset.r); if (k) unsave(k);
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.rname) { e.preventDefault(); e.target.blur(); } });
+// ---------- Rest timer ----------
+// Starts when a set is saved. Uses the rest time in the exercise note if there is one ("Rest 30 seconds"),
+// otherwise 2:00 after a lift with a weight, 0:45 after a timed hold, and 1:15 after everything else.
+const REST = { end: 0, total: 0, next: "", tick: null, goUntil: 0 };
+let audioCtx = null;
+const soundOn = () => LS.get("jl-sound") !== "off";
+function primeSound() { try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === "suspended") audioCtx.resume(); } catch (e) {} }
+function beep() {
+  if (!soundOn() || !audioCtx) return;
+  try { [0, .22].forEach(t0 => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime + t0; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .16); o.start(t); o.stop(t + .18); }); } catch (e) {}
+}
+function restFor(it) {
+  const m = /rest\s+(\d+)\s*(sec|second|seconds|s|min|minute|minutes)\b/i.exec(it.note || "");
+  if (m) return Math.min(600, Number(m[1]) * (/^min/i.test(m[2]) ? 60 : 1));
+  if (it.lift && it.sets.some(([p]) => p > 0)) return 120;
+  return it.unit === "sec" ? 45 : 75;
+}
+const mmss = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+function startRest(sec, next) {
+  REST.total = sec; REST.end = Date.now() + sec * 1000; REST.next = next; REST.goUntil = 0;
+  clearInterval(REST.tick); REST.tick = setInterval(drawRest, 250); drawRest();
+}
+function stopRest() { clearInterval(REST.tick); REST.tick = null; REST.end = 0; const el = document.getElementById("rest"); el.hidden = true; el.innerHTML = ""; document.body.classList.remove("resting"); }
+function drawRest() {
+  const el = document.getElementById("rest"); if (!REST.end) return;
+  const left = Math.ceil((REST.end - Date.now()) / 1000);
+  if (left <= 0 && !REST.goUntil) {
+    REST.goUntil = Date.now() + 8000;
+    try { navigator.vibrate && navigator.vibrate([250, 120, 250]); } catch (e) {}
+    beep();
+  }
+  if (REST.goUntil && Date.now() > REST.goUntil) return stopRest();
+  el.hidden = false; document.body.classList.add("resting");
+  const done = !!REST.goUntil, pct = done ? 100 : Math.max(0, Math.min(100, 100 * (1 - left / REST.total)));
+  el.innerHTML = `<div class="bar${done ? " go" : ""}"><div class="row1">
+    <div class="time" aria-label="${done ? "Rest over" : mmss(left) + " of rest left"}">${done ? "GO" : mmss(left)}</div>
+    <div class="lbl">${done ? "Rest’s over. Up next:" : "Rest. Up next:"}<strong>${esc(REST.next)}</strong></div>
+    ${done ? `<button type="button" data-rest="skip">OK</button>` : `<button type="button" data-rest="-15" aria-label="15 seconds less">−15</button><button type="button" data-rest="15" aria-label="15 seconds more">+15</button><button type="button" data-rest="skip">Skip</button>`}
+    <button type="button" data-rest="sound" aria-label="Sound ${soundOn() ? "on" : "off"}" title="Sound ${soundOn() ? "on" : "off"}">${soundOn() ? "🔔" : "🔕"}</button>
+  </div><div class="fill" style="width:${pct}%"></div></div>`;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && REST.end) drawRest(); });
+
 // A changed number means the set needs saving again
 function unsave(key) { const b = document.querySelector(`[data-save="${key}"]`); if (b && b.classList.contains("saved")) { b.classList.remove("saved"); b.textContent = "Save"; } }
 function renderPage() {
@@ -1260,8 +1320,15 @@ document.addEventListener("click", async e => {
     if (inp.value === "" && Number(d) < 0) return;
     inp.value = next; unsave(key); try { navigator.vibrate && navigator.vibrate(8); } catch (x) {} return;
   }
+  if (t.dataset.rest) {
+    const a = t.dataset.rest;
+    if (a === "skip") return stopRest();
+    if (a === "sound") { LS.set("jl-sound", soundOn() ? "off" : null); primeSound(); return drawRest(); }
+    REST.end = Math.max(Date.now() + 1000, REST.end + Number(a) * 1000); REST.total = Math.max(REST.total, Math.ceil((REST.end - Date.now()) / 1000)); return drawRest();
+  }
   if (t.dataset.save) {
-    const [i, s] = t.dataset.save.split("-").map(Number); const it = currentPlan().days[day].items[i];
+    primeSound();
+    const [i, s] = t.dataset.save.split("-").map(Number); const items = currentPlan().days[day].items, it = items[i];
     const w = document.querySelector(`[data-w="${i}-${s}"]`).value, r = document.querySelector(`[data-r="${i}-${s}"]`).value;
     if (!r) { toast("Enter reps first"); return; }
     t.disabled = true; t.textContent = "…";
@@ -1270,7 +1337,10 @@ document.addEventListener("click", async e => {
     t.disabled = false;
     if (error) { t.textContent = "Save"; return failed(error); }
     C.mySets = C.mySets.filter(l => !(l.log_date === row.log_date && l.exercise === row.exercise && l.set_no === row.set_no)); C.mySets.unshift(row);
-    t.classList.add("saved"); t.textContent = "Saved"; return;
+    t.classList.add("saved"); t.textContent = "Saved";
+    const nx = s + 1 < it.sets.length ? it.ex + ", set " + (s + 2) : items[i + 1] ? items[i + 1].ex + ", set 1" : null;
+    if (nx) startRest(restFor(it), nx); else { stopRest(); toast("Last set saved. Workout done!"); }
+    return;
   }
   if (t.dataset.att != null) { const order = ["", "O", "X"]; t.dataset.v = order[(order.indexOf(t.dataset.v) + 1) % 3]; t.textContent = t.dataset.v || Number(t.dataset.att) + 1; return; }
   if (t.id === "ljsave") {
