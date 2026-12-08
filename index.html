@@ -458,6 +458,8 @@ let tab = "today";
 let board = { metric: "squat", group: "all", grade: "all" };
 let refreshedAt = null;
 let fix = { who: "all", kind: "all", open: false };
+const COACH_TABS = [["today", "Today"], ["enter", "Enter"], ["team", "Team"], ["settings", "Settings"]];
+let coachTab = LS.get("jl-ctab") || "today";
 let meetForm = { name: "", date: "", event: "LJ", grp: "all", open: false };
 let chartCat = null;
 const C = {
@@ -1019,7 +1021,7 @@ function meetSection() {
       : `<input type="number" inputmode="decimal" min="0" step="0.01" data-mts="${a.id}" style="width:5.5rem" aria-label="${esc(a.name)} time in seconds">`}</div></td>
       <td><input type="number" inputmode="numeric" min="1" max="99" data-mtp="${a.id}" style="width:4rem" aria-label="${esc(a.name)} place"></td>
       <td class="num">${fmtCat("meet_" + ev, bestOf(a.id, "meet_" + ev))}</td></tr>`).join("")}</tbody></table></div>
-    <p class="err" id="mterr"></p><button class="btn" type="button" id="mtsave">Save meet results</button>` : `<p class="muted">Add athletes in the Roster section first.</p>`}</details>`;
+    <p class="err" id="mterr"></p><button class="btn" type="button" id="mtsave">Save meet results</button>` : `<p class="muted">Add athletes in Team → Roster first.</p>`}</details>`;
 }
 const FIX_KINDS = [["all", "Everything"], ["tests", "Speed records & tests"], ["jumps", "Jumps"], ["sets", "Lift sets"], ["speed", "Plyos & sprints"], ["meets", "Meet results"], ["checkins", "Check-ins"]];
 function fixSection() {
@@ -1041,60 +1043,73 @@ function fixSection() {
 function viewCoach() {
   const days = [0, -1, -2, -3, -4, -5, -6].map(o => today(o));
   const s = C.settings;
-  return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
-  <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
-  ${seasonSection()}
-  ${valuesSection()}
-  <details class="card" open><summary>Announcement</summary><p class="note">Shows at the top of every athlete’s Today and Jumps pages until you clear it.</p>
+  const B = {}
+  B.season = () => `${seasonSection()}`;
+  B.values = () => `${valuesSection()}`;
+  B.ann = () => `<details class="card" open><summary>Announcement</summary><p class="note">Shows at the top of every athlete’s Today and Jumps pages until you clear it.</p>
     <textarea id="ann-text" maxlength="400" placeholder="Example: Bus leaves 2:45 Friday. Bring spikes.">${esc(s.announcement || "")}</textarea>
     <div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="ann-post">Post announcement</button><button class="btn ghost" type="button" id="ann-clear">Clear</button>
-    <span class="muted small">${s.announcement && s.announcement_at ? "Live since " + new Date(s.announcement_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Nothing posted"}</span></div></details>
-  ${meetSection()}
-  <details class="card" open><summary>Record times</summary><p class="note">Enter times for the whole team, then save once. Times in seconds; drills in meters. Leave blank for anyone who didn’t run.</p>
+    <span class="muted small">${s.announcement && s.announcement_at ? "Live since " + new Date(s.announcement_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Nothing posted"}</span></div></details>`;
+  B.meets = () => `${meetSection()}`;
+  B.times = () => `<details class="card" open><summary>Record times</summary><p class="note">Enter times for the whole team, then save once. Times in seconds; drills in meters. Leave blank for anyone who didn’t run.</p>
     <div class="grid2" style="margin-bottom:.8rem"><label>Date<input type="date" id="rt-date" value="${today()}" max="${today()}"></label>
     <label>Show<select id="rt-grp">${[["all", "Everyone"], ...Object.entries(GROUP_NAME)].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
     ${C.roster.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th>${Object.values(SPEED).map(([l, u]) => `<th>${l} (${u === "s" ? "sec" : "m"})</th>`).join("")}</tr></thead><tbody>
     ${C.roster.map(a => `<tr data-g="${a.group}"><td>${esc(a.name)}<br><span class="muted small">${GROUP_NAME[a.group]}</span></td>${Object.entries(SPEED).map(([k, [l, u]]) => `<td><input type="number" inputmode="decimal" min="0" step="${u === "s" ? "0.01" : "1"}" data-rt="${a.id}|${k}" style="width:5.5rem" aria-label="${esc(a.name)} ${l}"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
-    <p class="err" id="rterr"></p><button class="btn" type="button" id="rtsave">Save all times</button>` : `<p class="muted">Add athletes in the Roster section first.</p>`}</details>
-  ${fixSection()}
-  <details class="card"><summary>Attendance</summary><p class="note">One check-in per athlete per day. Today first.</p><div class="scroll"><table><thead><tr><th>Athlete</th>${days.map(d => `<th class="num">${d.slice(5)}</th>`).join("")}<th class="num">7-day</th></tr></thead><tbody>
+    <p class="err" id="rterr"></p><button class="btn" type="button" id="rtsave">Save all times</button>` : `<p class="muted">Add athletes in Team → Roster first.</p>`}</details>`;
+  B.fix = () => `${fixSection()}`;
+  B.att = () => `<details class="card" open><summary>Attendance</summary><p class="note">One check-in per athlete per day. Today first.</p><div class="scroll"><table><thead><tr><th>Athlete</th>${days.map(d => `<th class="num">${d.slice(5)}</th>`).join("")}<th class="num">7-day</th></tr></thead><tbody>
     ${C.roster.map(a => { const n = days.filter(d => C.checkins.some(c => c.athlete_id === a.id && c.check_date === d)); return `<tr><td>${esc(a.name)}</td>${days.map(d => `<td class="num">${n.includes(d) ? "✓" : ""}</td>`).join("")}<td class="num">${n.length}/7</td></tr>`; }).join("")}</tbody></table></div>
-    <p class="note">Today: ${C.roster.filter(a => checkedToday(a.id)).length} of ${C.roster.length} checked in. Full history is in Supabase, table jl_checkins.</p></details>
-  <details class="card"><summary>Team weights</summary><p class="note">Training max per lift (est. 1RM × 0.90, rounded to 5 lb).</p>
+    <p class="note">Today: ${C.roster.filter(a => checkedToday(a.id)).length} of ${C.roster.length} checked in. Full history is in Supabase, table jl_checkins.</p></details>`;
+  B.weights = () => `<details class="card"><summary>Team weights</summary><p class="note">Training max per lift (est. 1RM × 0.90, rounded to 5 lb).</p>
     <div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th>${Object.values(LIFTS).map(l => `<th class="num">${l}</th>`).join("")}</tr></thead><tbody>
-    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(LIFTS).map(k => `<td class="num">${trainingMax(a.maxes[k]) ?? "—"}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
-  <details class="card"><summary>Maxes</summary><p class="note">Enter test results. Training maxes and every athlete’s set weights update automatically.</p>
+    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(LIFTS).map(k => `<td class="num">${trainingMax(a.maxes[k]) ?? "—"}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+  B.maxes = () => `<details class="card"><summary>Maxes</summary><p class="note">Enter test results. Training maxes and every athlete’s set weights update automatically.</p>
     <div class="scroll"><table><thead><tr><th>Athlete</th>${Object.values(LIFTS).map(l => `<th>${l}</th>`).join("")}</tr></thead><tbody>
     ${C.roster.map(a => `<tr><td>${esc(a.name)}</td>${Object.keys(LIFTS).map(k => `<td><div class="row" style="flex-wrap:nowrap;gap:.3rem"><select data-mm="${a.id}|${k}" style="width:5.2rem" aria-label="${esc(a.name)} ${LIFTS[k]} test type">${["3RM", "5RM", "1RM", "none"].map(o => `<option ${a.maxes[k].method === o ? "selected" : ""}>${o}</option>`).join("")}</select><input type="number" data-mv="${a.id}|${k}" value="${a.maxes[k].value || ""}" style="width:4.8rem" aria-label="${esc(a.name)} ${LIFTS[k]} pounds"></div></td>`).join("")}</tr>`).join("")}</tbody></table></div>
     <h3 style="margin:1rem 0 .4rem">Updated by athletes</h3>
     ${C.maxLog.length ? `<div class="scroll"><table><thead><tr><th>When</th><th>Athlete</th><th>Lift</th><th>Was</th><th>Now</th></tr></thead><tbody>${C.maxLog.map(l => `<tr><td>${new Date(l.created_at).toLocaleDateString(undefined, { month: "numeric", day: "numeric" })}</td><td>${esc(nameOf(l.athlete_id))}</td><td>${LIFTS[l.lift] || l.lift}</td><td>${l.old_lb ? l.old_method + " " + l.old_lb : "—"}</td><td>${l.method} ${l.lb}</td></tr>`).join("")}</tbody></table></div>
-    <p class="note">If a number looks wrong, fix it in the table above. Your change replaces theirs.</p>` : `<p class="muted">No athlete updates yet.</p>`}</details>
-  <details class="card"><summary>Jump board</summary><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th><th class="num">Best LJ</th><th class="num">Best HJ</th><th class="num">Last jump</th></tr></thead><tbody>
-    ${C.roster.map(a => { const j = C.jumps.filter(x => x.athlete_id === a.id).sort((x, y) => y.jump_date.localeCompare(x.jump_date))[0]; return `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td><td class="num">${ftin(best(a.id, "LJ"))}${prBadge(a.id, "LJ")}</td><td class="num">${ftin(best(a.id, "HJ"))}${prBadge(a.id, "HJ")}</td><td class="num">${j ? j.jump_date.slice(5) : "—"}</td></tr>`; }).join("")}</tbody></table></div></details>
-  <details class="card"><summary>Speed records</summary><p class="note">Each athlete’s best. Times: lowest. Drills: most meters.</p><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th>${Object.values(SPEED).map(([l]) => `<th class="num">${l}</th>`).join("")}</tr></thead><tbody>
-    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(SPEED).map(k => `<td class="num">${fmtSpeed(k, bestTest(a.id, k))}${prBadge(a.id, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
-  <details class="card" ${C.roster.length ? "" : "open"}><summary>Roster</summary><p class="note">Event group decides which jump workout an athlete sees. Duplicate names are blocked; use a last initial to tell athletes apart.</p>
+    <p class="note">If a number looks wrong, fix it in the table above. Your change replaces theirs.</p>` : `<p class="muted">No athlete updates yet.</p>`}</details>`;
+  B.jumpboard = () => `<details class="card"><summary>Jump board</summary><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th><th class="num">Best LJ</th><th class="num">Best HJ</th><th class="num">Last jump</th></tr></thead><tbody>
+    ${C.roster.map(a => { const j = C.jumps.filter(x => x.athlete_id === a.id).sort((x, y) => y.jump_date.localeCompare(x.jump_date))[0]; return `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td><td class="num">${ftin(best(a.id, "LJ"))}${prBadge(a.id, "LJ")}</td><td class="num">${ftin(best(a.id, "HJ"))}${prBadge(a.id, "HJ")}</td><td class="num">${j ? j.jump_date.slice(5) : "—"}</td></tr>`; }).join("")}</tbody></table></div></details>`;
+  B.speed = () => `<details class="card"><summary>Speed records</summary><p class="note">Each athlete’s best. Times: lowest. Drills: most meters.</p><div class="scroll"><table><thead><tr><th>Athlete</th><th>Group</th>${Object.values(SPEED).map(([l]) => `<th class="num">${l}</th>`).join("")}</tr></thead><tbody>
+    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(SPEED).map(k => `<td class="num">${fmtSpeed(k, bestTest(a.id, k))}${prBadge(a.id, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+  B.roster = () => `<details class="card" ${C.roster.length ? "" : "open"}><summary>Roster</summary><p class="note">Event group decides which jump workout an athlete sees. Duplicate names are blocked; use a last initial to tell athletes apart.</p>
     ${C.roster.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th><th>Grade</th><th>Event group</th><th></th></tr></thead><tbody>
     ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${a.grade ?? "—"}</td><td><select data-grp="${a.id}" aria-label="${esc(a.name)} event group">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}" ${a.group === k ? "selected" : ""}>${l}</option>`).join("")}</select></td><td><button class="btn ghost small" type="button" data-hide="${a.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="grid3"><label>Name<input id="nn" autocomplete="off"></label><label>Grade<select id="ng">${[9, 10, 11, 12].map(g => `<option>${g}</option>`).join("")}</select></label><label>Group<select id="ngr">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
     <p class="err" id="nerr"></p><button class="btn" type="button" id="nadd">Add athlete</button>
-    <p class="note" style="margin-top:.8rem">Remove hides an athlete from the app but keeps their logged data in Supabase.</p></details>
-  <details class="card" id="expbox"><summary>Download data</summary><p class="note">Download your team’s data to open in Excel or Google Sheets. Leave the dates blank for everything. Good as a backup too.</p>
+    <p class="note" style="margin-top:.8rem">Remove hides an athlete from the app but keeps their logged data in Supabase.</p></details>`;
+  B.export = () => `<details class="card" id="expbox"><summary>Download data</summary><p class="note">Download your team’s data to open in Excel or Google Sheets. Leave the dates blank for everything. Good as a backup too.</p>
     <div class="grid2" style="margin-bottom:.8rem"><label>From<input type="date" id="ex-from" max="${today()}"></label><label>To<input type="date" id="ex-to" max="${today()}"></label></div>
     <button class="btn" type="button" id="ex-all">Download everything (Excel file)</button>
     <p class="note" style="margin:.9rem 0 .4rem">Or one kind at a time (CSV file):</p>
     <div class="row">${EXPORTS.map(e => `<button class="btn ghost small" type="button" data-ex="${e.key}">${e.name}</button>`).join("")}</div>
-    <p class="err" id="exerr"></p></details>
-  <details class="card"><summary>Warm-up & rules</summary>
+    <p class="err" id="exerr"></p></details>`;
+  B.rules = () => `<details class="card"><summary>Warm-up & rules</summary>
     <p><strong>Warm-up (10 min):</strong> jog or skips, leg swings, walking lunges with reach, glute bridges, A-skips, 2 light sets of the first lift.</p>
-    <ul><li>Plyos before lifting, on grass, turf or runway.</li><li>Spotter on every squat and bench set.</li><li>Pain that changes how you move: stop and see the trainer.</li><li>Check in every day you lift.</li></ul></details>
-  <details class="card"><summary>Team look & home screen icon</summary>
+    <ul><li>Plyos before lifting, on grass, turf or runway.</li><li>Spotter on every squat and bench set.</li><li>Pain that changes how you move: stop and see the trainer.</li><li>Check in every day you lift.</li></ul></details>`;
+  B.look = () => `<details class="card"><summary>Team look & home screen icon</summary>
     <div class="grid2"><label>App name<input id="tapp" value="${esc(s.app_name)}"></label><label>School<input id="tschool" value="${esc(s.school)}"></label>
     <label>Mascot<input id="tmascot" value="${esc(s.mascot)}"></label><span></span>
     <div class="swatch"><label for="tp">Main color (buttons, tabs)</label><input type="color" id="tp" value="${s.primary_color}"></div>
     <div class="swatch"><label for="ta">Header color</label><input type="color" id="ta" value="${s.accent_color}"></div></div>
     <p class="note" style="margin-top:.8rem">Changes save for everyone. Add to Home Screen: on iPhone, Share → Add to Home Screen; on Android, ⋮ → Add to Home screen.</p></details>`;
+  const here = C.roster.filter(a => checkedToday(a.id)), missing = C.roster.filter(a => !checkedToday(a.id)), prs = weekPRs();
+  B.glance = () => `<div class="card"><div class="grid3" style="text-align:center">
+      <div><div style="font:700 2rem/1 var(--head)">${here.length}/${C.roster.length}</div><div class="muted small">checked in today</div></div>
+      <div><div style="font:700 2rem/1 var(--head)">${seasonWeek()}</div><div class="muted small">${PHASES[phaseOf(seasonWeek())].name}</div></div>
+      <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
+    ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
+    ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
+  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "values", "look", "export"] };
+  if (!TABS_C[coachTab]) coachTab = "today";
+  return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
+  <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
+  <div class="seg" role="tablist" aria-label="Coach sections" style="margin:.2rem 0 1rem">${COACH_TABS.map(([k, l]) => `<button type="button" role="tab" data-ctab="${k}" aria-selected="${k === coachTab}" aria-pressed="${k === coachTab}">${l}</button>`).join("")}</div>
+  ${TABS_C[coachTab].map(k => B[k]()).join("\n")}`;
 }
+
 
 // ---------- actions ----------
 const val = id => (document.getElementById(id) || {}).value || "";
@@ -1104,6 +1119,7 @@ const failed = (e) => { console.warn(e); toast("Didn’t save. Check your connec
 document.addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.val != null) { valPausedUntil = Date.now() + 12000; showVal(Number(t.dataset.val), true); return; }
+  if (t.dataset.ctab) { coachTab = t.dataset.ctab; LS.set("jl-ctab", coachTab); render(); window.scrollTo(0, 0); return; }
   if (t.dataset.tab) return go(t.dataset.tab);
   if (t.id === "who") { myId = null; LS.set("jl-me", null); C.mySets = []; go("today"); return; }
   if (t.id === "codego") {
