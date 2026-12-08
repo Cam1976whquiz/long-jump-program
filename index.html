@@ -233,6 +233,7 @@ textarea { font: inherit; color: inherit; background: var(--paper); border: 1px 
 // Same two values you used in index.html: Supabase > Connect > Project URL and
 // the publishable key (starts with sb_publishable_). NEVER a secret key (sb_secret_).
 const SUPABASE_URL = "https://iezgnjhpegstffzqvksd.supabase.co";
+const VAPID_PUBLIC_KEY = "BJDcSqUoNOUoBXB9Q6-hnn9904dozGD2VQucp3xvrtx8vUs6-Do_BfglIrMzNEldEaxciLjE0eDfeSrLzP6P_aU"; // public half of the notification key (safe to share)
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_1rbCqEK3ZUqDQIITF5ppAg_rFdS9PLt";
 // ===========================================================
 
@@ -590,6 +591,8 @@ async function loadRecent() {
   C.recent = R.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const ml = await db.from("jl_max_log").select("athlete_id,lift,method,lb,old_method,old_lb,created_at").order("created_at", { ascending: false }).limit(25);
   C.maxLog = ml.error ? [] : ml.data;
+  const ps = await db.from("jl_push_subs").select("id", { count: "exact", head: true });
+  C.pushCount = ps.error ? null : ps.count;
 }
 
 // ---------- rendering ----------
@@ -749,6 +752,47 @@ document.addEventListener("scroll", e => {
 ["pointerdown", "touchstart", "focusin"].forEach(ev => document.addEventListener(ev, e => { if (e.target.closest && e.target.closest(".vals")) valPausedUntil = Date.now() + 12000; }, { capture: true, passive: true }));
 document.addEventListener("pointerover", e => { if (e.target.closest && e.target.closest(".vals")) valPausedUntil = Date.now() + 6000; }, true);
 
+// ---------- Phone notifications ----------
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isInstalled = () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+let swReg = null, pushState = "unknown";
+async function initPush() {
+  if (!("serviceWorker" in navigator)) { pushState = "unsupported"; return; }
+  try { swReg = await navigator.serviceWorker.register("sw.js"); } catch (e) { console.warn("No background script", e); pushState = "unsupported"; return; }
+  if (!pushSupported()) { pushState = isIOS() && !isInstalled() ? "needs-install" : "unsupported"; return; }
+  if (Notification.permission === "denied") { pushState = "blocked"; return; }
+  const sub = await swReg.pushManager.getSubscription().catch(() => null);
+  pushState = sub && Notification.permission === "granted" ? "on" : "off";
+  if (sub && Notification.permission === "granted" && LS.get("jl-push-saved") !== sub.endpoint) saveSub(sub);
+}
+function keyBytes(b64) { const s = (b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+async function saveSub(sub) {
+  const j = sub.toJSON();
+  const { error } = await db.from("jl_push_subs").insert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, athlete_id: myId || null });
+  if (!error || error.code === "23505") { LS.set("jl-push-saved", j.endpoint); return true; }
+  console.warn(error); return false;
+}
+async function turnOnPush() {
+  if (!swReg) await initPush();
+  if (!swReg || !pushSupported()) return toast(isIOS() && !isInstalled() ? "Add Duncan Jumps to your Home Screen first, then open it from the icon." : "This phone’s browser can’t get notifications.");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") { pushState = perm === "denied" ? "blocked" : "off"; render(); return toast("Notifications weren’t allowed."); }
+  try {
+    const sub = (await swReg.pushManager.getSubscription()) || await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) });
+    if (!(await saveSub(sub))) return toast("Didn’t save. Check your connection and try again.");
+    pushState = "on"; render(); toast("You’ll get Coach’s announcements on this phone");
+  } catch (e) { console.warn(e); toast("Couldn’t turn on notifications. Try again in a minute."); }
+}
+function pushCard() {
+  if (pushState === "on" || pushState === "unknown" || pushState === "unsupported" || Number(LS.get("jl-push-hide") || 0) > Date.now()) return "";
+  const msg = pushState === "needs-install" ? "On iPhone, add Duncan Jumps to your Home Screen first (Share → Add to Home Screen), then open it from the icon to turn on notifications."
+    : pushState === "blocked" ? "Notifications are blocked for this app. Turn them on in your phone’s Settings, then come back."
+    : "Get Coach’s announcements as a notification, even when the app is closed.";
+  return `<div class="card" style="display:flex;gap:.7rem;align-items:center;justify-content:space-between;flex-wrap:wrap"><p style="margin:0;flex:1;min-width:12rem"><strong>Notifications</strong><br><span class="muted small">${msg}</span></p>
+    <div class="row">${pushState === "off" ? `<button class="btn" type="button" id="push-on">Turn on</button>` : ""}<button class="btn ghost small" type="button" id="push-hide">Not now</button></div></div>`;
+}
+
 function annBanner() {
   const s = C.settings; if (!s.announcement || !s.announcement.trim()) return "";
   return `<div class="card ann" role="note"><div class="lbl">From Coach</div><p class="msg">${esc(s.announcement)}</p>${s.announcement_at ? `<p class="when">Posted ${new Date(s.announcement_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</p>` : ""}</div>`;
@@ -774,7 +818,7 @@ function checkedToday(id) { return C.checkins.some(c => c.athlete_id === id && c
 function savedSet(ex, n) { return C.mySets.find(l => l.log_date === today() && l.exercise === ex && l.set_no === n); }
 function viewToday() {
   const a = me(); const plan = currentPlan(); day = planDay(plan); const D = plan.days[day]; const w = seasonWeek();
-  let h = `${annBanner()}${valuesBanner()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
+  let h = `${annBanner()}${pushCard()}${valuesBanner()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
   <p class="muted">Week ${w} · ${PHASES[plan.ph].name}${plan.taper ? " · Championship week" : ""} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
   <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
   <div class="seg" role="group" aria-label="Workout day" style="margin-bottom:1rem">${Object.entries(plan.days).map(([k, Dk]) => `<button type="button" data-day="${k}" aria-pressed="${k === day}">${dayBtn(k, Dk)}</button>`).join("")}</div>
@@ -1279,6 +1323,7 @@ function viewCoach() {
   B.values = () => `${valuesSection()}`;
   B.ann = () => `<details class="card" open><summary>Announcement</summary><p class="note">Shows at the top of every athlete’s Today and Jumps pages until you clear it.</p>
     <textarea id="ann-text" maxlength="400" placeholder="Example: Bus leaves 2:45 Friday. Bring spikes.">${esc(s.announcement || "")}</textarea>
+    <label style="display:flex;grid-template-columns:none;gap:.5rem;align-items:center;font-weight:600;margin-top:.6rem"><input type="checkbox" id="ann-push" style="width:auto" checked> Also send it as a phone notification${C.pushCount != null ? ` (${C.pushCount} phone${C.pushCount === 1 ? "" : "s"} signed up)` : ""}</label>
     <div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="ann-post">Post announcement</button><button class="btn ghost" type="button" id="ann-clear">Clear</button>
     <span class="muted small">${s.announcement && s.announcement_at ? "Live since " + new Date(s.announcement_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Nothing posted"}</span></div></details>`;
   B.meets = () => `${meetSection()}`;
@@ -1583,6 +1628,8 @@ document.addEventListener("click", async e => {
     }
     return;
   }
+  if (t.id === "push-on") { t.disabled = true; await turnOnPush(); return; }
+  if (t.id === "push-hide") { LS.set("jl-push-hide", String(Date.now() + 7 * 864e5)); render(); return; }
   if (t.id === "ann-post" || t.id === "ann-clear") {
     const text = t.id === "ann-clear" ? "" : val("ann-text").trim();
     if (t.id === "ann-post" && !text) return toast("Type a message first");
@@ -1590,7 +1637,19 @@ document.addEventListener("click", async e => {
     const { error } = await db.from("jl_settings").update({ announcement: text, announcement_at: text ? new Date().toISOString() : null }).eq("id", 1);
     t.disabled = false;
     if (error) return failed(error);
-    C.settings.announcement = text; C.settings.announcement_at = text ? new Date().toISOString() : null; render(); toast(text ? "Announcement posted" : "Announcement cleared"); return;
+    const sendPush = t.id === "ann-post" && (document.getElementById("ann-push") || {}).checked;
+    C.settings.announcement = text; C.settings.announcement_at = text ? new Date().toISOString() : null; render();
+    if (!sendPush) return toast(text ? "Announcement posted" : "Announcement cleared");
+    toast("Posted. Sending notifications…");
+    try {
+      const { data: { session } } = await db.auth.getSession();
+      const r = await fetch("api/notify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (session && session.access_token) }, body: JSON.stringify({ title: C.settings.app_name || "Duncan Jumps", body: text }) });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) return toast(out.error === "setup" ? "Posted. Notifications aren’t set up yet: " + (out.message || "") : "Posted, but notifications didn’t send.");
+      toast(out.total ? `Posted and sent to ${out.sent} phone${out.sent === 1 ? "" : "s"}` : "Posted. No phones have turned on notifications yet.");
+      if (out.removed) C.pushCount = Math.max(0, (C.pushCount || 0) - out.removed);
+    } catch (e) { console.warn(e); toast("Posted, but notifications didn’t send. Check your connection."); }
+    return;
   }
   if (t.id === "jtsave") {
     const date = val("jt-date") || today(), ev = jtForm.event, E = JT[ev]; jtForm.date = date; jtForm.open = true;
@@ -1824,6 +1883,7 @@ async function boot() {
     console.warn(e); loadError = "Couldn’t reach the app’s database. Check your connection and refresh.";
   }
   loaded = true; render();
+  initPush().then(render).catch(e => console.warn(e));
 }
 boot();
 </script>

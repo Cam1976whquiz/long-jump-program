@@ -1,0 +1,8 @@
+{
+  "name": "duncan-jumps",
+  "private": true,
+  "description": "Duncan Jumps team app. index.html is the app; api/notify.js sends announcement notifications.",
+  "dependencies": {
+    "web-push": "3.6.7"
+  }
+}
