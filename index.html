@@ -253,85 +253,95 @@ const P1_PCT = { 1: 60, 2: 65, 3: 70, 4: 60 };
 const P1_NOTE = { 1: "Week 1: learn the lifts and find your starting weights (RPE 6).", 2: "Week 2: add weight if every rep looked clean (RPE 7).", 3: "Week 3: heaviest week of the phase (RPE 7–8).", 4: "Week 4: lighter week, one less set on everything. Testing week." };
 const P2 = { 5: { sets: 4, reps: 5, pct: 75, clean: 70 }, 6: { sets: 4, reps: 4, pct: 80, clean: 75 }, 7: { sets: 4, reps: 3, pct: 85, clean: 80 }, 8: { sets: 3, reps: 3, pct: 75, clean: 70 } };
 const P2_NOTE = { 5: "Week 5: heavier, fewer reps. Keep explosive lifts fast.", 6: "Week 6: building. Stop a set if the bar slows down.", 7: "Week 7: heaviest week of the offseason.", 8: "Week 8: lighter week to start the season fresh. Retest." };
+// Each exercise: ex, lift (squat/bench/clean/trapbar or none), sets, reps, pct (of training max), unit ("sec" for holds),
+// main (weeks 5–8 main lift: 4×5 → 4×4 → 4×3 → 3×3), hold (keep the % the same every week), note, video.
+// Sets, reps and % are the FIRST week of each phase; the weekly build-up is applied automatically.
+const X = (ex, sets, reps, o = {}) => ({ ex, sets, reps, lift: "", pct: 0, unit: "", main: false, hold: false, note: "", video: "", ...o });
+const DEFAULT_WORKOUTS = {
+  p1: {
+    A: { title: "Day A: Lower-body strength", items: [
+      X("Back squat", 3, 8, { lift: "squat", pct: 60, note: "New lifters: do goblet squats instead and pick a dumbbell at RPE 7. Full depth, chest up.", video: V.squat }),
+      X("Romanian deadlift", 3, 8, { note: "Hinge at the hips, soft knees. Pick a weight at RPE 7.", video: V.rdl }),
+      X("Rear-foot elevated split squat", 3, 8, { note: "Each leg; start with your takeoff leg.", video: V.rfess }),
+      X("Standing calf raise", 3, 12, { note: "2-second pause at the top.", video: V.calf }),
+      X("Side plank", 3, 30, { unit: "sec", note: "Each side.", video: V.sideplank })] },
+    B: { title: "Day B: Upper body, single leg, hamstrings", items: [
+      X("Bench press", 3, 8, { lift: "bench", pct: 60, note: "No bench max yet? Do push-ups, 8–10 reps.", video: V.bench }),
+      X("Dumbbell row", 3, 10, { note: "Each arm.", video: V.row }),
+      X("Step-up", 3, 8, { note: "Knee-high box, each leg. Drive through the whole foot.", video: V.step }),
+      X("Hip thrust", 3, 10, { note: "Squeeze your glutes at the top.", video: V.hip }),
+      X("Nordic hamstring curl", 3, 4, { note: "Lower slowly, push back up with your hands.", video: V.nordic }),
+      X("Dead bug", 3, 8, { note: "Each side.", video: V.deadbug })] },
+    C: { title: "Day C: Power and posterior chain", items: [
+      X("Med ball scoop toss", 3, 5, { note: "Forward toss, max effort, full rest.", video: V.scoop }),
+      X("Kettlebell swing", 3, 10, { note: "Snap the hips.", video: V.kb }),
+      X("Trap bar deadlift", 3, 6, { lift: "trapbar", pct: 65, video: V.tbdl }),
+      X("Single-leg RDL", 3, 8, { note: "Dumbbell in the opposite hand. Each leg.", video: V.slrdl }),
+      X("Lateral lunge", 2, 8, { note: "Each side.", video: V.latlunge }),
+      X("Single-leg calf raise", 3, 10, { note: "Each leg. Bent-knee and straight-knee.", video: V.calf }),
+      X("Pallof press", 3, 10, { note: "Each side.", video: V.pallof })] }
+  },
+  p2: {
+    A: { title: "Day A: Max strength", items: [
+      X("Hang power clean", 4, 3, { lift: "clean", pct: 70, note: "Fast elbows, catch in a quarter squat.", video: V.clean }),
+      X("Back squat", 4, 5, { lift: "squat", pct: 75, main: true, video: V.squat }),
+      X("Romanian deadlift", 3, 5, { note: "RPE 7.", video: V.rdl }),
+      X("Rear-foot elevated split squat", 3, 5, { note: "Heavier than weeks 1–4. Each leg; start with your takeoff leg.", video: V.rfess }),
+      X("Single-leg calf raise", 3, 8, { note: "Hold a dumbbell. Each leg.", video: V.calf }),
+      X("Hanging knee raise", 3, 10, { video: V.kneeraise })] },
+    B: { title: "Day B: Speed-strength and single leg", items: [
+      X("Trap bar jump", 4, 3, { lift: "trapbar", pct: 25, hold: true, note: "Light. Jump as fast as you can.", video: V.tbj }),
+      X("Bench press", 4, 5, { lift: "bench", pct: 75, main: true, video: V.bench }),
+      X("Pull-up or lat pulldown", 3, 6, { note: "6–8 reps.", video: V.pulldown }),
+      X("Step-up", 3, 5, { note: "Weighted. Explode up, control down. Each leg.", video: V.step }),
+      X("Nordic hamstring curl", 3, 5, { video: V.nordic }),
+      X("Pallof press", 3, 10, { note: "Each side.", video: V.pallof })] },
+    C: { title: "Day C: Contrast (heavy, then explode)", items: [
+      X("Front squat", 4, 5, { lift: "squat", pct: 64, main: true, note: "Weights come from your back squat max. Rest 30 seconds, then do the box jumps.", video: V.front }),
+      X("Box jump", 3, 3, { note: "Right after each front squat set. Step down, don’t jump down.", video: V.box }),
+      X("Single-leg RDL", 3, 5, { note: "Each leg. Rest 30 seconds, then the single-leg box jumps.", video: V.slrdl }),
+      X("Single-leg box jump", 3, 3, { note: "Takeoff leg, each leg.", video: V.box }),
+      X("Med ball overhead backward toss", 3, 4, { video: V.ohtoss }),
+      X("Copenhagen plank", 2, 20, { unit: "sec", note: "Each side.", video: V.cph })] }
+  },
+  in: {
+    "1": { title: "Lift 1: Strength (after practice)", items: [
+      X("Hang power clean", 3, 2, { lift: "clean", pct: 70, note: "Fast, crisp reps.", video: V.clean }),
+      X("Back squat", 3, 3, { lift: "squat", pct: 80, video: V.squat }),
+      X("Romanian deadlift", 2, 5, { note: "RPE 7.", video: V.rdl }),
+      X("Rear-foot elevated split squat", 2, 5, { note: "RPE 7. Each leg.", video: V.rfess }),
+      X("Plank", 2, 30, { unit: "sec", video: V.plank })] },
+    "2": { title: "Lift 2: Speed and upkeep (light)", items: [
+      X("Trap bar jump", 3, 3, { lift: "trapbar", pct: 25, note: "Light, max intent.", video: V.tbj }),
+      X("Bench press", 3, 5, { lift: "bench", pct: 75, note: "No bench max yet? Push-ups.", video: V.bench }),
+      X("Nordic hamstring curl", 2, 3, { video: V.nordic }),
+      X("Single-leg calf raise", 2, 10, { note: "Each leg.", video: V.calf }),
+      X("Pallof press", 2, 10, { note: "Each side.", video: V.pallof })] }
+  }
+};
+const DAY_WHEN = { A: "Mon", B: "Wed", C: "Fri", "1": "Mon", "2": "Wed" };
+const PCT_STEP = { 1: 0, 2: 5, 3: 10, 4: 0, 5: 0, 6: 5, 7: 10, 8: 0 };
+function workoutDay(ph, key) {
+  const o = C.settings.workouts && C.settings.workouts[ph] && C.settings.workouts[ph][key];
+  return o && Array.isArray(o.items) ? o : DEFAULT_WORKOUTS[ph][key];
+}
+// Turn a phase template exercise into that week's sets, reps and %
+function weekItem(it, ph, w, taper) {
+  let n = Number(it.sets) || 1, reps = Number(it.reps) || 1, pct = it.lift ? Number(it.pct) || 0 : 0;
+  if (ph === "p1") { if (it.lift && !it.hold) pct += PCT_STEP[w] || 0; if (w === 4 && n > 2) n -= 1; }
+  else if (ph === "p2") {
+    if (it.main && it.lift) { n = P2[w].sets; reps = P2[w].reps; if (!it.hold) pct = Math.floor(pct * P2[w].pct / 75 + 1e-9); }
+    else if (it.lift && !it.hold) { pct += PCT_STEP[w] || 0; if (w === 8 && n > 1) n -= 1; }
+  } else if (taper) n = Math.max(1, Math.ceil(n / 2));
+  return { ex: it.ex, lift: it.lift || undefined, sets: rep(pct, reps, n), unit: it.unit === "sec" ? "sec" : undefined, note: it.note || undefined, video: it.video || undefined };
+}
 function buildPlan(w, taper) {
-  const ph = phaseOf(w);
-  if (ph === "p1") {
-    const pct = P1_PCT[w] || 65, n = w === 4 ? 2 : 3;
-    return { ph, note: P1_NOTE[w], days: {
-      A: { title: "Day A: Lower-body strength", when: "Mon", items: [
-        { ex: "Back squat", lift: "squat", sets: rep(pct, 8, n), note: "New lifters: do goblet squats instead and pick a dumbbell at RPE 7. Full depth, chest up.", video: V.squat },
-        { ex: "Romanian deadlift", sets: rep(0, 8, n), note: "Hinge at the hips, soft knees. Pick a weight at RPE 7.", video: V.rdl },
-        { ex: "Rear-foot elevated split squat", sets: rep(0, 8, n), note: "Each leg; start with your takeoff leg.", video: V.rfess },
-        { ex: "Standing calf raise", sets: rep(0, 12, n), note: "2-second pause at the top.", video: V.calf },
-        { ex: "Side plank", sets: rep(0, 30, n), unit: "sec", note: "Each side.", video: V.sideplank }
-      ]},
-      B: { title: "Day B: Upper body, single leg, hamstrings", when: "Wed", items: [
-        { ex: "Bench press", lift: "bench", sets: rep(pct, 8, n), note: "No bench max yet? Do push-ups, 8–10 reps.", video: V.bench },
-        { ex: "Dumbbell row", sets: rep(0, 10, n), note: "Each arm.", video: V.row },
-        { ex: "Step-up", sets: rep(0, 8, n), note: "Knee-high box, each leg. Drive through the whole foot.", video: V.step },
-        { ex: "Hip thrust", sets: rep(0, 10, n), note: "Squeeze your glutes at the top.", video: V.hip },
-        { ex: "Nordic hamstring curl", sets: rep(0, 4, n), note: "Lower slowly, push back up with your hands.", video: V.nordic },
-        { ex: "Dead bug", sets: rep(0, 8, n), note: "Each side.", video: V.deadbug }
-      ]},
-      C: { title: "Day C: Power and posterior chain", when: "Fri", items: [
-        { ex: "Med ball scoop toss", sets: rep(0, 5, n), note: "Forward toss, max effort, full rest.", video: V.scoop },
-        { ex: "Kettlebell swing", sets: rep(0, 10, n), note: "Snap the hips.", video: V.kb },
-        { ex: "Trap bar deadlift", lift: "trapbar", sets: rep(pct + 5, 6, n), video: V.tbdl },
-        { ex: "Single-leg RDL", sets: rep(0, 8, n), note: "Dumbbell in the opposite hand. Each leg.", video: V.slrdl },
-        { ex: "Lateral lunge", sets: rep(0, 8, 2), note: "Each side.", video: V.latlunge },
-        { ex: "Single-leg calf raise", sets: rep(0, 10, n), note: "Each leg. Bent-knee and straight-knee.", video: V.calf },
-        { ex: "Pallof press", sets: rep(0, 10, n), note: "Each side.", video: V.pallof }
-      ]}
-    }};
-  }
-  if (ph === "p2") {
-    const m = P2[w];
-    return { ph, note: P2_NOTE[w], days: {
-      A: { title: "Day A: Max strength", when: "Mon", items: [
-        { ex: "Hang power clean", lift: "clean", sets: rep(m.clean, 3, w === 8 ? 3 : 4), note: "Fast elbows, catch in a quarter squat.", video: V.clean },
-        { ex: "Back squat", lift: "squat", sets: rep(m.pct, m.reps, m.sets), video: V.squat },
-        { ex: "Romanian deadlift", sets: rep(0, 5, 3), note: "RPE 7.", video: V.rdl },
-        { ex: "Rear-foot elevated split squat", sets: rep(0, 5, 3), note: "Heavier than weeks 1–4. Each leg; start with your takeoff leg.", video: V.rfess },
-        { ex: "Single-leg calf raise", sets: rep(0, 8, 3), note: "Hold a dumbbell. Each leg.", video: V.calf },
-        { ex: "Hanging knee raise", sets: rep(0, 10, 3), video: V.kneeraise }
-      ]},
-      B: { title: "Day B: Speed-strength and single leg", when: "Wed", items: [
-        { ex: "Trap bar jump", lift: "trapbar", sets: rep(25, 3, 4), note: "Light. Jump as fast as you can.", video: V.tbj },
-        { ex: "Bench press", lift: "bench", sets: rep(m.pct, m.reps, m.sets), video: V.bench },
-        { ex: "Pull-up or lat pulldown", sets: rep(0, 6, 3), note: "6–8 reps.", video: V.pulldown },
-        { ex: "Step-up", sets: rep(0, 5, 3), note: "Weighted. Explode up, control down. Each leg.", video: V.step },
-        { ex: "Nordic hamstring curl", sets: rep(0, 5, 3), video: V.nordic },
-        { ex: "Pallof press", sets: rep(0, 10, 3), note: "Each side.", video: V.pallof }
-      ]},
-      C: { title: "Day C: Contrast (heavy, then explode)", when: "Fri", items: [
-        { ex: "Front squat", lift: "squat", sets: rep(Math.round(m.pct * 0.85), m.reps, m.sets), note: "Weights come from your back squat max. Rest 30 seconds, then do the box jumps.", video: V.front },
-        { ex: "Box jump", sets: rep(0, 3, 3), note: "Right after each front squat set. Step down, don’t jump down.", video: V.box },
-        { ex: "Single-leg RDL", sets: rep(0, 5, 3), note: "Each leg. Rest 30 seconds, then the single-leg box jumps.", video: V.slrdl },
-        { ex: "Single-leg box jump", sets: rep(0, 3, 3), note: "Takeoff leg, each leg.", video: V.box },
-        { ex: "Med ball overhead backward toss", sets: rep(0, 4, 3), video: V.ohtoss },
-        { ex: "Copenhagen plank", sets: rep(0, 20, 2), unit: "sec", note: "Each side.", video: V.cph }
-      ]}
-    }};
-  }
-  const half = n => taper ? Math.max(1, Math.ceil(n / 2)) : n;
-  const lift2 = { title: "Lift 2: Speed and upkeep (light)", when: "Wed", items: [
-    { ex: "Trap bar jump", lift: "trapbar", sets: rep(25, 3, half(3)), note: "Light, max intent.", video: V.tbj },
-    { ex: "Bench press", lift: "bench", sets: rep(75, 5, half(3)), note: "No bench max yet? Push-ups.", video: V.bench },
-    { ex: "Nordic hamstring curl", sets: rep(0, 3, half(2)), video: V.nordic },
-    { ex: "Single-leg calf raise", sets: rep(0, 10, half(2)), note: "Each leg.", video: V.calf },
-    { ex: "Pallof press", sets: rep(0, 10, half(2)), note: "Each side.", video: V.pallof }
-  ]};
-  if (taper) return { ph, taper: true, note: "Championship week: only a light Lift 2 at half the sets. Stay fresh.", days: { "2": lift2 } };
-  return { ph, note: "Heavy but short. No lifting Thursday or Friday. Legs feel heavy on Wednesday? Do only the jumps and core.", days: {
-    "1": { title: "Lift 1: Strength (after practice)", when: "Mon", items: [
-      { ex: "Hang power clean", lift: "clean", sets: rep(70, 2, 3), note: "Fast, crisp reps.", video: V.clean },
-      { ex: "Back squat", lift: "squat", sets: rep(80, 3, 3), video: V.squat },
-      { ex: "Romanian deadlift", sets: rep(0, 5, 2), note: "RPE 7.", video: V.rdl },
-      { ex: "Rear-foot elevated split squat", sets: rep(0, 5, 2), note: "RPE 7. Each leg.", video: V.rfess },
-      { ex: "Plank", sets: rep(0, 30, 2), unit: "sec", video: V.plank }
-    ]},
-    "2": lift2
-  }};
+  const ph = phaseOf(w), keys = Object.keys(DEFAULT_WORKOUTS[ph]);
+  const mk = k => { const d = workoutDay(ph, k); return { title: d.title, when: DAY_WHEN[k], items: d.items.map(it => weekItem(it, ph, w, taper)) }; };
+  if (ph === "p1") return { ph, note: P1_NOTE[w], days: Object.fromEntries(keys.map(k => [k, mk(k)])) };
+  if (ph === "p2") return { ph, note: P2_NOTE[w], days: Object.fromEntries(keys.map(k => [k, mk(k)])) };
+  if (taper) return { ph, taper: true, note: "Championship week: only a light Lift 2 at half the sets. Stay fresh.", days: { "2": mk("2") } };
+  return { ph, note: "Heavy but short. No lifting Thursday or Friday. Legs feel heavy on Wednesday? Do only the jumps and core.", days: Object.fromEntries(keys.map(k => [k, mk(k)])) };
 }
 function startWeek(startDate) {
   const s = new Date(startDate + "T12:00:00"), n = new Date(today() + "T12:00:00");
@@ -998,6 +1008,62 @@ function coachSignIn() {
 }
 let preview = { week: null, open: false, grp: "LJ" };
 let valEdit = null, valOpen = false;
+let wk = { ph: "p1", day: "A", edit: null, open: false };
+const WK_DAYS = { p1: [["A", "Day A · Mon"], ["B", "Day B · Wed"], ["C", "Day C · Fri"]], p2: [["A", "Day A · Mon"], ["B", "Day B · Wed"], ["C", "Day C · Fri"]], in: [["1", "Lift 1 · Mon"], ["2", "Lift 2 · Wed"]] };
+const WK_WEEKS = { p1: [1, 2, 3, 4], p2: [5, 6, 7, 8], in: [9] };
+const copyDay = d => ({ title: d.title, items: d.items.map(i => ({ ...X(""), ...i })) });
+function wkLoad() { wk.edit = copyDay(workoutDay(wk.ph, wk.day)); }
+function readWk() {
+  const items = [...document.querySelectorAll("[data-wki]")].map(card => {
+    const g = f => card.querySelector(`[data-wf="${f}"]`);
+    return { ex: g("ex").value.trim(), lift: g("lift").value, sets: Number(g("sets").value), reps: Number(g("reps").value), unit: g("unit").value,
+      pct: Number((g("pct") || {}).value || 0), main: !!(g("main") || {}).checked, hold: !!(g("hold") || {}).checked, note: g("note").value.trim(), video: g("video").value.trim() };
+  });
+  wk.edit = { title: (document.getElementById("wk-title") || {}).value || wk.edit.title, items };
+}
+function wkCell(it, ph, w, taper) { const x = weekItem(it, ph, w, taper); return `${x.sets.length} × ${x.sets[0][1]}${x.unit ? " sec" : ""}${x.lift && x.sets[0][0] ? ` @ ${x.sets[0][0]}%` : ""}`; }
+function wkPreview() {
+  const E = wk.edit, weeks = WK_WEEKS[wk.ph];
+  return `<div class="scroll"><table class="sticky1"><thead><tr><th>Exercise</th>${weeks.map(w => `<th class="num">Week ${w}${wk.ph === "in" ? " on" : ""}</th>`).join("")}${wk.ph === "in" && wk.day === "2" ? `<th class="num">Championship</th>` : ""}</tr></thead><tbody>
+    ${E.items.filter(it => it.ex).map(it => `<tr><td>${esc(it.ex)}</td>${weeks.map(w => `<td class="num">${wkCell(it, wk.ph, w, false)}</td>`).join("")}${wk.ph === "in" && wk.day === "2" ? `<td class="num">${wkCell(it, "in", 9, true)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+}
+function workoutSection() {
+  if (!wk.edit) wkLoad();
+  const E = wk.edit, custom = !!(C.settings.workouts && C.settings.workouts[wk.ph] && C.settings.workouts[wk.ph][wk.day]);
+  const liftOpt = v => [["", "None"], ["squat", "Back squat max"], ["bench", "Bench max"], ["clean", "Clean max"], ["trapbar", "Trap bar max"]].map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${l}</option>`).join("");
+  const weeks = WK_WEEKS[wk.ph];
+  return `<details class="card" id="wkbox" ${wk.open ? "open" : ""}><summary>Edit workouts</summary>
+    <p class="note">Change what athletes see on their Today page. Set up the <strong>first week</strong> of each phase; the app builds the rest of the weeks automatically: lifts with a % get heavier each week, week 4 drops a set, and week 8 is lighter.</p>
+    <div class="grid2"><label>Phase<select id="wk-ph">${Object.entries(PHASES).map(([k, P]) => `<option value="${k}" ${k === wk.ph ? "selected" : ""}>${P.weeks}: ${P.name}</option>`).join("")}</select></label>
+    <label>Day<select id="wk-day">${WK_DAYS[wk.ph].map(([k, l]) => `<option value="${k}" ${k === wk.day ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    <p class="note" style="margin-top:.5rem">${custom ? "You’ve changed this day." : "This day is the original program."}</p>
+    <label style="margin:.4rem 0 .8rem">Day title<input id="wk-title" maxlength="60" value="${esc(E.title)}"></label>
+    ${E.items.map((it, i) => `<div class="card" data-wki="${i}" style="padding:.7rem;margin-bottom:.6rem">
+      <div class="row spread" style="flex-wrap:nowrap"><label style="flex:1">Exercise ${i + 1}<input data-wf="ex" maxlength="60" value="${esc(it.ex)}" placeholder="Example: Goblet squat"></label>
+      <div class="row" style="flex-wrap:nowrap;gap:.25rem;align-self:end">
+        <button class="btn ghost small" type="button" data-wkmove="${i}|-1" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+        <button class="btn ghost small" type="button" data-wkmove="${i}|1" ${i === E.items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+        <button class="btn ghost small" type="button" data-wkdel="${i}" style="color:var(--bad)">Remove</button></div></div>
+      <div class="grid3" style="margin-top:.5rem">
+        <label>Sets<input data-wf="sets" type="number" inputmode="numeric" min="1" max="10" value="${it.sets}" ${it.main && it.lift && wk.ph === "p2" ? "disabled" : ""}></label>
+        <label>${it.unit === "sec" ? "Seconds" : "Reps"}<input data-wf="reps" type="number" inputmode="numeric" min="1" max="300" value="${it.reps}" ${it.main && it.lift && wk.ph === "p2" ? "disabled" : ""}></label>
+        <label>Count<select data-wf="unit"><option value="" ${it.unit !== "sec" ? "selected" : ""}>Reps</option><option value="sec" ${it.unit === "sec" ? "selected" : ""}>Seconds</option></select></label></div>
+      <div class="grid2" style="margin-top:.5rem"><label>Weight from<select data-wf="lift">${liftOpt(it.lift)}</select></label>
+        ${it.lift ? `<label>% of training max${wk.ph === "in" ? "" : " (week 1)"}<input data-wf="pct" type="number" inputmode="numeric" min="20" max="100" value="${it.pct || ""}"></label>` : "<span></span>"}</div>
+      ${it.lift && wk.ph !== "in" ? `<div style="margin-top:.5rem;display:grid;gap:.3rem">
+        ${wk.ph === "p2" ? `<label style="display:flex;grid-template-columns:none;gap:.45rem;align-items:center;font-weight:600"><input data-wf="main" type="checkbox" style="width:auto" ${it.main ? "checked" : ""}> Main lift (4×5 → 4×4 → 4×3 → 3×3)</label>` : ""}
+        <label style="display:flex;grid-template-columns:none;gap:.45rem;align-items:center;font-weight:600"><input data-wf="hold" type="checkbox" style="width:auto" ${it.hold ? "checked" : ""}> Keep the % the same every week</label></div>` : ""}
+      <label style="margin-top:.5rem">Note for athletes<input data-wf="note" maxlength="160" value="${esc(it.note)}" placeholder="Example: Each leg. Start with your takeoff leg."></label>
+      <label style="margin-top:.5rem">Demo video link<input data-wf="video" type="url" inputmode="url" maxlength="300" value="${esc(it.video)}" placeholder="https://www.youtube.com/watch?v=..."></label>
+    </div>`).join("")}
+    <div class="row">${E.items.length < 12 ? `<button class="btn ghost" type="button" id="wk-add">+ Add exercise</button>` : ""}${custom ? `<button class="btn ghost" type="button" id="wk-reset">Back to the original day</button>` : ""}</div>
+    <p class="err" id="wkerr"></p><button class="btn" type="button" id="wk-save">Save this day</button>
+    <h3 style="margin:1.1rem 0 .5rem">How it builds week to week</h3>
+    <p class="note">Updates as you edit. Not saved until you tap Save.</p>
+    <div id="wk-preview">${wkPreview()}</div>
+    ${wk.ph === "in" && wk.day === "1" ? `<p class="note">Lift 1 is skipped in championship week.</p>` : ""}
+  </details>`;
+}
 function readValRows() {
   return [...document.querySelectorAll("[data-vw]")].map(i => ({ word: i.value, text: (document.querySelector(`[data-vt="${i.dataset.vw}"]`) || {}).value || "" }));
 }
@@ -1079,6 +1145,7 @@ function viewCoach() {
   const s = C.settings;
   const B = {}
   B.season = () => `${seasonSection()}`;
+  B.workouts = () => workoutSection();
   B.values = () => `${valuesSection()}`;
   B.ann = () => `<details class="card" open><summary>Announcement</summary><p class="note">Shows at the top of every athlete’s Today and Jumps pages until you clear it.</p>
     <textarea id="ann-text" maxlength="400" placeholder="Example: Bus leaves 2:45 Friday. Bring spikes.">${esc(s.announcement || "")}</textarea>
@@ -1136,7 +1203,7 @@ function viewCoach() {
       <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "values", "look", "export"] };
+  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "workouts", "values", "look", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
@@ -1273,6 +1340,39 @@ document.addEventListener("click", async e => {
       }
     } catch (x) { console.warn(x); err("exerr", "Download didn’t work. Check your connection, or try one CSV at a time."); }
     t.disabled = false; t.textContent = label; return;
+  }
+  if (t.dataset.wkmove || t.dataset.wkdel != null || t.id === "wk-add") {
+    readWk(); wk.open = true; const L = wk.edit.items;
+    if (t.dataset.wkmove) { const [i, d] = t.dataset.wkmove.split("|").map(Number), j = i + d; if (j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]]; }
+    else if (t.dataset.wkdel != null) L.splice(Number(t.dataset.wkdel), 1);
+    else L.push(X("", 3, 8));
+    render(); viewDirty = true; return;
+  }
+  if (t.id === "wk-reset" || t.id === "wk-save") {
+    readWk(); wk.open = true;
+    const all = JSON.parse(JSON.stringify(C.settings.workouts || {}));
+    if (t.id === "wk-reset") {
+      if (!confirm("Put this day back to the original program? Your changes to this day will be removed.")) return;
+      if (all[wk.ph]) delete all[wk.ph][wk.day];
+    } else {
+      const items = wk.edit.items.filter(i => i.ex || i.note || i.video);
+      if (!items.length) return err("wkerr", "Add at least one exercise.");
+      for (const [n, i] of items.entries()) {
+        const name = i.ex || "Exercise " + (n + 1);
+        if (!i.ex) return err("wkerr", "Exercise " + (n + 1) + " needs a name.");
+        if (!(i.sets >= 1 && i.sets <= 10)) return err("wkerr", name + ": sets must be 1 to 10.");
+        if (!(i.reps >= 1 && i.reps <= 300)) return err("wkerr", name + ": " + (i.unit === "sec" ? "seconds" : "reps") + " must be 1 to 300.");
+        if (i.lift && !(i.pct >= 20 && i.pct <= 100)) return err("wkerr", name + ": % of training max must be 20 to 100.");
+        if (i.video && !/^https:\/\/\S+$/.test(i.video)) return err("wkerr", name + ": the demo link must start with https://");
+        if (!i.lift) { i.pct = 0; i.main = false; i.hold = false; }
+      }
+      all[wk.ph] = { ...(all[wk.ph] || {}), [wk.day]: { title: (wk.edit.title || "").trim() || DEFAULT_WORKOUTS[wk.ph][wk.day].title, items } };
+    }
+    t.disabled = true;
+    const { error } = await db.from("jl_settings").update({ workouts: all }).eq("id", 1);
+    t.disabled = false;
+    if (error) { console.warn(error); return err("wkerr", "Didn’t save. Make sure you ran the workouts update in Supabase, then try again."); }
+    C.settings.workouts = all; wkLoad(); render(); toast(t.id === "wk-reset" ? "Day put back to the original" : "Workout saved for everyone"); return;
   }
   if (t.dataset.vmove || t.dataset.vdel != null || t.id === "val-add" || t.id === "val-reset") {
     valEdit = readValRows(); valOpen = true;
@@ -1415,6 +1515,19 @@ document.addEventListener("change", async e => {
   if (t.id === "chart-cat") { chartCat = t.value; render(); return; }
   if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
   if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
+  if (t.id === "wk-ph" || t.id === "wk-day") {
+    if (viewDirty && !confirm("Switch days? Changes you haven’t saved on this day will be lost.")) { t.value = t.id === "wk-ph" ? wk.ph : wk.day; return; }
+    if (t.id === "wk-ph") { wk.ph = t.value; wk.day = WK_DAYS[wk.ph][0][0]; } else wk.day = t.value;
+    wk.open = true; wkLoad(); render(); return;
+  }
+  // Number boxes: only refresh the week-by-week preview, so the phone keyboard stays open
+  if (t.closest && t.closest("[data-wki]") && ["sets", "reps", "pct", "ex"].includes(t.dataset.wf)) {
+    readWk(); const pv = document.getElementById("wk-preview"); if (pv) pv.innerHTML = wkPreview(); viewDirty = true; return;
+  }
+  // Choices that add or remove boxes: redraw the editor
+  if (t.closest && t.closest("[data-wki]") && ["lift", "unit", "main", "hold"].includes(t.dataset.wf)) {
+    readWk(); wk.open = true; const y = window.scrollY; render(); window.scrollTo(0, y); viewDirty = true; return;
+  }
   if (t.id === "val-show") {
     valEdit = readValRows(); valOpen = true;
     const { error } = await db.from("jl_settings").update({ show_values: t.checked }).eq("id", 1);
@@ -1453,7 +1566,7 @@ document.addEventListener("change", async e => {
   if (t.id === "bm" || t.id === "bg" || t.id === "bgr") { board = { metric: val("bm"), group: val("bg"), grade: val("bgr") }; render(); }
 });
 
-document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; if (e.target.id === "valbox") valOpen = e.target.open; }, true);
+document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; if (e.target.id === "valbox") valOpen = e.target.open; if (e.target.id === "wkbox") wk.open = e.target.open; }, true);
 
 // ---------- start ----------
 async function boot() {
