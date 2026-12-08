@@ -518,7 +518,7 @@ async function refresh() {
     C.mySets = s.error ? [] : s.data;
   } else C.mySets = [];
   if (isCoach) await loadRecent();
-  refreshedAt = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  refreshedAt = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); lastRefresh = Date.now();
 }
 const TEST_NAME = { vertical: ["Vertical", "in"], broad: ["Broad jump", "in"], triple: ["Standing triple", "in"], fly: ["20 m fly", "s"],
   ...Object.fromEntries(Object.entries(SPEED).map(([k, [l, u]]) => [k, [l, u]])) };
@@ -558,7 +558,37 @@ const TABS = [["today", "Today"], ["jumps", "Jumps"], ["progress", "Progress"], 
 function renderTabs() {
   document.getElementById("tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}>${l}</button>`).join("");
 }
-function render() { renderPage(); if (document.getElementById("vals-track")) showVal(valIdx, false); }
+function render() { viewDirty = false; renderPage(); if (document.getElementById("vals-track")) showVal(valIdx, false); }
+// Re-render without losing scroll position or which sections were open
+function renderKeep() {
+  const openSet = new Set([...document.querySelectorAll("#view details[open] > summary")].map(s => s.textContent.trim()));
+  const hadDetails = document.querySelectorAll("#view details").length > 0, y = window.scrollY;
+  render();
+  if (hadDetails) document.querySelectorAll("#view details").forEach(d => { const k = d.querySelector("summary").textContent.trim(); d.open = openSet.has(k); });
+  window.scrollTo(0, y);
+}
+
+// ---------- Auto refresh ----------
+// Pulls fresh data when the app comes back on screen, and every minute on the Coach and Board tabs.
+// Skips if someone is typing, so nothing they entered gets wiped.
+let lastRefresh = 0, viewDirty = false, autoBusy = false;
+function busyTyping() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest("#view") && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  return viewDirty || !!(document.getElementById("celebrate") || {}).innerHTML;
+}
+async function autoRefresh(minGap) {
+  if (autoBusy || !loaded || !db || document.hidden || !(codeOk || isCoach)) return;
+  if (Date.now() - lastRefresh < minGap || busyTyping()) return;
+  autoBusy = true;
+  try { await refresh(); if (!busyTyping()) renderKeep(); } catch (e) { console.warn("Auto refresh skipped", e); }
+  autoBusy = false;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) autoRefresh(20000); });
+window.addEventListener("pageshow", e => { if (e.persisted) autoRefresh(0); });
+window.addEventListener("focus", () => autoRefresh(20000));
+setInterval(() => { if (tab === "coach" || tab === "board") autoRefresh(55000); }, 60000);
+document.addEventListener("input", e => { if (e.target.closest && e.target.closest("#view") && e.target.id !== "find") viewDirty = true; });
 function renderPage() {
   applyTeam(); renderTabs();
   const v = document.getElementById("view");
@@ -1331,7 +1361,7 @@ document.addEventListener("click", async e => {
     rows.forEach(r => r.created_at = new Date().toISOString()); const hits = findPRs(rows, r => r.test, r => r.value);
     C.tests.push(...rows); render(); hits.length ? celebrate(hits) : toast(rows.length + " test" + (rows.length > 1 ? "s" : "") + " saved"); return;
   }
-  if (t.id === "refresh") { t.disabled = true; await loadSettings(); await refresh(); render(); toast("Updated"); return; }
+  if (t.id === "refresh") { t.disabled = true; await loadSettings(); await refresh(); renderKeep(); toast("Updated"); return; }
   if (t.id === "csignin") {
     const email = val("cemail").trim(), password = val("cpass");
     if (!email || !password) return err("cerr", "Enter your email and password.");
