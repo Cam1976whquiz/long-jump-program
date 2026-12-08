@@ -502,6 +502,7 @@ let fix = { who: "all", kind: "all", open: false };
 const COACH_TABS = [["today", "Today"], ["enter", "Enter"], ["team", "Team"], ["settings", "Settings"]];
 let coachTab = LS.get("jl-ctab") || "today";
 let meetForm = { name: "", date: "", event: "LJ", grp: "all", open: false };
+let jtForm = { date: "", event: "LJ", grp: "all", open: false };
 let chartCat = null;
 const C = {
   settings: { app_name: "Duncan Jumps", school: "Duncan", mascot: "Demons", primary_color: "#C8102E", accent_color: "#000000", week: 1 },
@@ -1212,6 +1213,30 @@ function seasonSection() {
       return `<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th colspan="2">${plan.ph === "in" ? plan.days[k].when + ": " : "Every lift day: "}${pb.contacts}</th></tr></thead><tbody>${pb.items.map(it => `<tr><td>${it.name} <a class="demo" href="${it.video}" target="_blank" rel="noopener">demo</a></td><td class="num">${it.dose}</td></tr>`).join("")}</tbody></table></div>`; }).join("")}
   </details>`;
 }
+// ---------- Coach bulk entry: practice jumps and tests ----------
+const JT = {
+  LJ: { name: "Long jump", unit: "ftin", table: "jl_jumps" },
+  HJ: { name: "High jump (best height cleared)", unit: "ftin", table: "jl_jumps" },
+  vertical: { name: "Vertical", unit: "in", table: "jl_tests" },
+  broad: { name: "Broad jump", unit: "ftin", table: "jl_tests" },
+  triple: { name: "Standing triple", unit: "ftin", table: "jl_tests" },
+  fly: { name: "20 m fly", unit: "s", table: "jl_tests" }
+};
+function jtSection() {
+  const ev = jtForm.event, E = JT[ev];
+  const head = E.unit === "ftin" ? "(ft, in)" : E.unit === "in" ? "(inches)" : "(sec)";
+  return `<details class="card" id="jtbox" ${jtForm.open ? "open" : ""}><summary>Record jumps & tests</summary><p class="note">Pick the event, enter marks for anyone who jumped or tested, then save once. A better mark than an athlete’s best this season is a PR.</p>
+    <div class="grid2" style="margin-bottom:.7rem">
+    <label>Event<select id="jt-event">${Object.entries(JT).map(([k, x]) => `<option value="${k}" ${k === ev ? "selected" : ""}>${x.name}</option>`).join("")}</select></label>
+    <label>Date<input type="date" id="jt-date" value="${jtForm.date || today()}" max="${today()}"></label>
+    <label>Show<select id="jt-grp">${[["all", "Everyone"], ...Object.entries(GROUP_NAME)].map(([k, l]) => `<option value="${k}" ${k === jtForm.grp ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    ${C.roster.length ? `<div class="scroll"><table class="sticky1"><thead><tr><th>Athlete</th><th>${E.name.replace(/ \(.*\)/, "")} ${head}</th><th class="num">Best this season</th></tr></thead><tbody>
+    ${C.roster.filter(a => jtForm.grp === "all" || a.group === jtForm.grp).map(a => `<tr><td>${esc(a.name)}<br><span class="muted small">${GROUP_NAME[a.group]}</span></td><td><div class="row" style="flex-wrap:nowrap;gap:.3rem">${E.unit === "ftin"
+      ? `<input type="number" inputmode="numeric" min="0" max="60" data-jtft="${a.id}" style="width:3.8rem" aria-label="${esc(a.name)} feet"><span class="muted small">ft</span><input type="number" inputmode="decimal" min="0" max="11.75" step="0.25" data-jtin="${a.id}" style="width:4.4rem" aria-label="${esc(a.name)} inches"><span class="muted small">in</span>`
+      : `<input type="number" inputmode="decimal" min="0" step="${E.unit === "s" ? "0.01" : "0.5"}" data-jtv="${a.id}" style="width:5.5rem" aria-label="${esc(a.name)} ${E.name}">`}</div></td>
+      <td class="num">${fmtCat(ev, bestOf(a.id, ev))}${prBadge(a.id, ev)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="err" id="jterr"></p><button class="btn" type="button" id="jtsave">Save marks</button>` : `<p class="muted">Add athletes in Team → Roster first.</p>`}</details>`;
+}
 function meetSection() {
   const ev = meetForm.event, [evName, unit] = MEET_EVENTS[ev];
   const ftinEv = unit === "ftin";
@@ -1257,6 +1282,7 @@ function viewCoach() {
     <div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="ann-post">Post announcement</button><button class="btn ghost" type="button" id="ann-clear">Clear</button>
     <span class="muted small">${s.announcement && s.announcement_at ? "Live since " + new Date(s.announcement_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Nothing posted"}</span></div></details>`;
   B.meets = () => `${meetSection()}`;
+  B.jumpstests = () => jtSection();
   B.times = () => `<details class="card" open><summary>Record times</summary><p class="note">Enter times for the whole team, then save once. Times in seconds; drills in meters. Leave blank for anyone who didn’t run.</p>
     <div class="grid2" style="margin-bottom:.8rem"><label>Date<input type="date" id="rt-date" value="${today()}" max="${today()}"></label>
     <label>Show<select id="rt-grp">${[["all", "Everyone"], ...Object.entries(GROUP_NAME)].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
@@ -1310,7 +1336,7 @@ function viewCoach() {
       <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "workouts", "values", "look", "newseason", "export"] };
+  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "workouts", "values", "look", "newseason", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
@@ -1566,6 +1592,35 @@ document.addEventListener("click", async e => {
     if (error) return failed(error);
     C.settings.announcement = text; C.settings.announcement_at = text ? new Date().toISOString() : null; render(); toast(text ? "Announcement posted" : "Announcement cleared"); return;
   }
+  if (t.id === "jtsave") {
+    const date = val("jt-date") || today(), ev = jtForm.event, E = JT[ev]; jtForm.date = date; jtForm.open = true;
+    const rows = []; let bad = null;
+    C.roster.filter(a => jtForm.grp === "all" || a.group === jtForm.grp).forEach(a => {
+      let v;
+      if (E.unit === "ftin") {
+        const f = (document.querySelector(`[data-jtft="${a.id}"]`) || {}).value || "", i = (document.querySelector(`[data-jtin="${a.id}"]`) || {}).value || "";
+        if (f === "" && i === "") return;
+        v = Number(f || 0) * 12 + Number(i || 0);
+        if (!(v > 0) || Number(i || 0) >= 12 || v > 720) bad = a.name;
+      } else {
+        const s = (document.querySelector(`[data-jtv="${a.id}"]`) || {}).value || ""; if (s === "") return;
+        v = Number(s);
+        if (!(v > 0) || (E.unit === "s" && v > 20) || (E.unit === "in" && v > 60)) bad = a.name;
+      }
+      rows.push(E.table === "jl_jumps" ? { athlete_id: a.id, jump_date: date, kind: ev, inches: v } : { athlete_id: a.id, test_date: date, test: ev, value: v });
+    });
+    if (bad) return err("jterr", "Check the mark for " + bad + ".");
+    if (!rows.length) return err("jterr", "Enter at least one mark.");
+    t.disabled = true; t.textContent = "Saving…";
+    const { error } = await db.from(E.table).insert(rows);
+    t.disabled = false; t.textContent = "Save marks";
+    if (error) return failed(error);
+    rows.forEach(r => r.created_at = new Date().toISOString());
+    const hits = E.table === "jl_jumps" ? findPRs(rows, r => r.kind, r => r.inches) : findPRs(rows, r => r.test, r => r.value);
+    if (E.table === "jl_jumps") C.jumps.push(...rows); else C.tests.push(...rows);
+    if (isCoach) await loadRecent(); render();
+    hits.length ? celebrate(hits) : toast(rows.length + " mark" + (rows.length > 1 ? "s" : "") + " saved"); return;
+  }
   if (t.id === "mtsave") {
     const name = val("mt-name").trim(), date = val("mt-date") || today(), ev = meetForm.event, ftinEv = MEET_EVENTS[ev][1] === "ftin";
     meetForm.name = name; meetForm.date = date;
@@ -1668,6 +1723,11 @@ document.addEventListener("input", e => {
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "mx-method" || t.id === "mx-lift") { t.dispatchEvent(new Event("input", { bubbles: true })); return; }
+  if (t.id === "jt-event" || t.id === "jt-grp") {
+    const typed = [...document.querySelectorAll("[data-jtft],[data-jtin],[data-jtv]")].some(i => i.value !== "");
+    if (typed && !confirm((t.id === "jt-event" ? "Switch events?" : "Change who’s shown?") + " Marks you haven’t saved will be cleared.")) { t.value = t.id === "jt-event" ? jtForm.event : jtForm.grp; return; }
+    jtForm.date = val("jt-date"); jtForm.event = val("jt-event"); jtForm.grp = val("jt-grp"); jtForm.open = true; render(); return;
+  }
   if (t.id === "mt-event" || t.id === "mt-grp") { meetForm.name = val("mt-name"); meetForm.date = val("mt-date"); meetForm.event = val("mt-event"); meetForm.grp = val("mt-grp"); meetForm.open = true; render(); return; }
   if (t.id === "chart-cat") { chartCat = t.value; render(); return; }
   if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
@@ -1746,7 +1806,7 @@ document.addEventListener("change", async e => {
   if (t.id === "bm" || t.id === "bg" || t.id === "bgr") { board = { metric: val("bm"), group: val("bg"), grade: val("bgr") }; render(); }
 });
 
-document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; if (e.target.id === "valbox") valOpen = e.target.open; if (e.target.id === "wkbox") wk.open = e.target.open; if (e.target.id === "nsbox") nsOpen = e.target.open; }, true);
+document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "jtbox") jtForm.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; if (e.target.id === "valbox") valOpen = e.target.open; if (e.target.id === "wkbox") wk.open = e.target.open; if (e.target.id === "nsbox") nsOpen = e.target.open; }, true);
 
 // ---------- start ----------
 async function boot() {
