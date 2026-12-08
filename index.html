@@ -617,6 +617,7 @@ document.addEventListener("input", e => {
   if (e.target.closest && e.target.closest("#view") && e.target.id !== "find") viewDirty = true;
   const k = e.target.dataset && (e.target.dataset.w || e.target.dataset.r); if (k) unsave(k);
 });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.rname) { e.preventDefault(); e.target.blur(); } });
 // A changed number means the set needs saving again
 function unsave(key) { const b = document.querySelector(`[data-save="${key}"]`); if (b && b.classList.contains("saved")) { b.classList.remove("saved"); b.textContent = "Save"; } }
 function renderPage() {
@@ -1191,9 +1192,9 @@ function viewCoach() {
     ${C.roster.map(a => { const j = C.jumps.filter(x => x.athlete_id === a.id).sort((x, y) => y.jump_date.localeCompare(x.jump_date))[0]; return `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td><td class="num">${ftin(best(a.id, "LJ"))}${prBadge(a.id, "LJ")}</td><td class="num">${ftin(best(a.id, "HJ"))}${prBadge(a.id, "HJ")}</td><td class="num">${j ? j.jump_date.slice(5) : "—"}</td></tr>`; }).join("")}</tbody></table></div></details>`;
   B.speed = () => `<details class="card"><summary>Speed records</summary><p class="note">Each athlete’s best. Times: lowest. Drills: most meters.</p><div class="scroll"><table class="sticky1"><thead><tr><th>Athlete</th><th>Group</th>${Object.values(SPEED).map(([l]) => `<th class="num">${l}</th>`).join("")}</tr></thead><tbody>
     ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${GROUP_NAME[a.group]}</td>${Object.keys(SPEED).map(k => `<td class="num">${fmtSpeed(k, bestTest(a.id, k))}${prBadge(a.id, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
-  B.roster = () => `<details class="card" ${C.roster.length ? "" : "open"}><summary>Roster</summary><p class="note">Event group decides which jump workout an athlete sees. Duplicate names are blocked; use a last initial to tell athletes apart.</p>
+  B.roster = () => `<details class="card" ${C.roster.length ? "" : "open"}><summary>Roster</summary><p class="note">Fix a name or grade by tapping it and typing; it saves when you tap away. Event group decides which workout an athlete sees. Duplicate names are blocked; use a last initial to tell athletes apart.</p>
     ${C.roster.length ? `<div class="scroll"><table class="sticky1"><thead><tr><th>Athlete</th><th>Grade</th><th>Event group</th><th></th></tr></thead><tbody>
-    ${C.roster.map(a => `<tr><td>${esc(a.name)}</td><td>${a.grade ?? "—"}</td><td><select data-grp="${a.id}" aria-label="${esc(a.name)} event group">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}" ${a.group === k ? "selected" : ""}>${l}</option>`).join("")}</select></td><td><button class="btn ghost small" type="button" data-hide="${a.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${C.roster.map(a => `<tr><td><input data-rname="${a.id}" value="${esc(a.name)}" maxlength="40" autocomplete="off" autocapitalize="words" aria-label="Name for ${esc(a.name)}" style="font-weight:600;padding:.4rem .5rem"></td><td><select data-rgrade="${a.id}" aria-label="${esc(a.name)} grade" style="width:4.2rem">${[9, 10, 11, 12].map(g => `<option ${a.grade === g ? "selected" : ""}>${g}</option>`).join("")}${a.grade && ![9, 10, 11, 12].includes(a.grade) ? `<option selected>${a.grade}</option>` : ""}</select></td><td><select data-grp="${a.id}" aria-label="${esc(a.name)} event group">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}" ${a.group === k ? "selected" : ""}>${l}</option>`).join("")}</select></td><td><button class="btn ghost small" type="button" data-hide="${a.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="grid3"><label>Name<input id="nn" autocomplete="off"></label><label>Grade<select id="ng">${[9, 10, 11, 12].map(g => `<option>${g}</option>`).join("")}</select></label><label>Group<select id="ngr">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
     <p class="err" id="nerr"></p><button class="btn" type="button" id="nadd">Add athlete</button>
     <p class="note" style="margin-top:.8rem">Remove hides an athlete from the app but keeps their logged data in Supabase.</p></details>`;
@@ -1579,6 +1580,22 @@ document.addEventListener("change", async e => {
     else { a.maxes[k].value = Number(t.value) || 0; if (a.maxes[k].value && a.maxes[k].method === "none") { a.maxes[k].method = "3RM"; const sel = document.querySelector(`[data-mm="${id}|${k}"]`); if (sel) sel.value = "3RM"; } }
     const { error } = await db.from("jl_roster").update({ [k + "_test"]: a.maxes[k].method, [k + "_lb"]: a.maxes[k].value || null }).eq("id", id);
     return error ? failed(error) : toast("Saved: training max " + (trainingMax(a.maxes[k]) ?? "—"));
+  }
+  if (t.dataset.rname) {
+    const a = C.roster.find(x => x.id === t.dataset.rname), name = t.value.trim().replace(/\s+/g, " ");
+    if (!a || name === a.name) { t.value = a ? a.name : t.value; return; }
+    if (!name) { t.value = a.name; return toast("A name can’t be blank"); }
+    if (C.roster.some(x => x.id !== a.id && x.name.toLowerCase() === name.toLowerCase())) { t.value = a.name; return toast(name + " is already on the roster. Add a last initial."); }
+    const { error } = await db.from("jl_roster").update({ name }).eq("id", a.id);
+    if (error) { t.value = a.name; return error.code === "23505" ? toast(name + " is already used by a removed athlete. Try a different name.") : failed(error); }
+    const old = a.name; a.name = name; t.value = name; C.roster.sort((x, y) => x.name.localeCompare(y.name));
+    return toast(old + " → " + name + ". Their logs and PRs stay with them.");
+  }
+  if (t.dataset.rgrade) {
+    const a = C.roster.find(x => x.id === t.dataset.rgrade), g = Number(t.value);
+    const { error } = await db.from("jl_roster").update({ grade: g }).eq("id", a.id);
+    if (error) { t.value = a.grade; return failed(error); }
+    a.grade = g; return toast(a.name + " is now grade " + g);
   }
   if (t.dataset.grp) {
     const a = C.roster.find(x => x.id === t.dataset.grp); a.group = t.value;
