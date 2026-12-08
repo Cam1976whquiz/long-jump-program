@@ -537,15 +537,22 @@ async function loadSettings() {
   const { data, error } = await db.from("jl_settings").select("*").eq("id", 1).maybeSingle();
   if (!error && data) C.settings = data;
 }
+// ---------- Seasons ----------
+// Only this season's marks count for PRs, bests, the Board and charts. Older data stays saved.
+const seasonStart = () => C.settings.season_start || null;
+const since = (q, col) => seasonStart() ? q.gte(col, seasonStart()) : q;
+function seasonNameFor(d) { const x = new Date(d + "T12:00:00"), y = x.getFullYear(); return x.getMonth() >= 6 ? y + "–" + String(y + 1).slice(-2) : (y - 1) + "–" + String(y).slice(-2); }
+const seasonText = n => /season$/i.test(n) ? n : n + " season";
+const seasonLabel = () => C.settings.season_name || (seasonStart() ? seasonNameFor(seasonStart()) : "");
 async function refresh() {
   if (!(codeOk || isCoach)) return;
   await loadSettings();
   const [r, ch, j, t, mt] = await Promise.all([
     db.from("jl_roster").select("*").eq("active", true).order("name"),
     db.from("jl_checkins").select("athlete_id,check_date").gte("check_date", today(-6)),
-    db.from("jl_jumps").select("athlete_id,jump_date,kind,inches,attempts,created_at"),
-    db.from("jl_tests").select("athlete_id,test_date,test,value,created_at"),
-    db.from("jl_meets").select("id,athlete_id,meet_date,meet_name,event,mark,place,created_at")
+    since(db.from("jl_jumps").select("athlete_id,jump_date,kind,inches,attempts,created_at"), "jump_date"),
+    since(db.from("jl_tests").select("athlete_id,test_date,test,value,created_at"), "test_date"),
+    since(db.from("jl_meets").select("id,athlete_id,meet_date,meet_name,event,mark,place,created_at"), "meet_date")
   ]);
   const err = [r, ch, j, t].find(x => x.error);
   if (err) { loadError = "Couldn’t load team data. Check your connection and refresh."; console.warn(err.error); return; }
@@ -555,7 +562,7 @@ async function refresh() {
   C.meets = mt.error ? [] : mt.data; if (mt.error) console.warn("Meet results not set up yet", mt.error);
   if (myId && !me()) { myId = null; LS.set("jl-me", null); }
   if (myId) {
-    const s = await db.from("jl_sets").select("*").eq("athlete_id", myId).order("created_at", { ascending: false }).limit(80);
+    const s = await since(db.from("jl_sets").select("*").eq("athlete_id", myId), "log_date").order("created_at", { ascending: false }).limit(80);
     C.mySets = s.error ? [] : s.data;
   } else C.mySets = [];
   if (isCoach) await loadRecent();
@@ -824,7 +831,7 @@ function viewProgress() {
   const lifts = Object.keys(LIFTS).map(k => `<tr><td>${LIFTS[k]}</td><td>${a.maxes[k].method === "none" || !a.maxes[k].value ? "—" : a.maxes[k].method + " " + a.maxes[k].value}</td><td class="num">${trainingMax(a.maxes[k]) ?? "—"}</td></tr>`).join("");
   const hist = C.mySets.slice(0, 10);
   const vt = bestTest(a.id, "vertical"), fl = bestTest(a.id, "fly");
-  return `<h1>${esc(a.name.split(" ")[0])}’s progress${anyPR(a.id) ? `<span class="pr" style="font-size:1rem">PR</span>` : ""}</h1><p class="muted">Grade ${a.grade ?? "—"} · ${GROUP_NAME[a.group]}</p>
+  return `<h1>${esc(a.name.split(" ")[0])}’s progress${anyPR(a.id) ? `<span class="pr" style="font-size:1rem">PR</span>` : ""}</h1><p class="muted">Grade ${a.grade ?? "—"} · ${GROUP_NAME[a.group]}${seasonLabel() ? " · " + esc(seasonText(seasonLabel())) : ""}</p>
   <h2>Maxes</h2><div class="scroll"><table><thead><tr><th>Lift</th><th>Tested</th><th class="num">Training max</th></tr></thead><tbody>${lifts}</tbody></table></div>
   <div class="card"><h3>Update my max</h3><p class="note">Enter the weight you just tested. Your training max and every set weight update right away. Your coach can see every change.</p>
     <div class="grid3"><label>Lift<select id="mx-lift">${Object.entries(LIFTS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
@@ -1068,7 +1075,7 @@ function viewBoard() {
   const [label, get, fmt, low] = METRICS[board.metric]; const mc = METRIC_CAT[board.metric];
   const rows = C.roster.filter(a => (board.group === "all" || a.group === board.group || ((board.group === "LJ" || board.group === "HJ") && a.group === "Both")) && (board.grade === "all" || String(a.grade) === board.grade))
     .map(a => ({ a, v: get(a) })).filter(r => r.v != null).sort((x, y) => low ? x.v - y.v : y.v - x.v);
-  return `<h1>Leaderboard</h1>
+  return `<h1>Leaderboard</h1>${seasonLabel() ? `<p class="muted" style="margin:.2rem 0 0">${esc(seasonText(seasonLabel()))}</p>` : ""}
   ${prStrip()}
   <div class="grid3" style="margin:.8rem 0 1rem">
     <label>Ranking<select id="bm">${Object.entries(METRICS).map(([k, m]) => `<option value="${k}" ${k === board.metric ? "selected" : ""}>${m[0]}</option>`).join("")}</select></label>
@@ -1103,6 +1110,27 @@ function wkPreview() {
   const E = wk.edit, weeks = WK_WEEKS[wk.ph];
   return `<div class="scroll"><table class="sticky1"><thead><tr><th>Exercise</th>${weeks.map(w => `<th class="num">Week ${w}${wk.ph === "in" ? " on" : ""}</th>`).join("")}${wk.ph === "in" && wk.day === "2" ? `<th class="num">Championship</th>` : ""}</tr></thead><tbody>
     ${E.items.filter(it => it.ex).map(it => `<tr><td>${esc(it.ex)}</td>${weeks.map(w => `<td class="num">${wkCell(it, wk.ph, w, false)}</td>`).join("")}${wk.ph === "in" && wk.day === "2" ? `<td class="num">${wkCell(it, "in", 9, true)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+}
+let nsOpen = false;
+function newSeasonSection() {
+  const st = seasonStart(), past = C.settings.seasons || [], seniors = C.roster.filter(a => a.grade === 12).length, suggest = seasonNameFor(today());
+  return `<details class="card" id="nsbox" ${nsOpen ? "open" : ""}><summary>Seasons</summary>
+    <p class="note">${st ? `This season: <strong>${esc(seasonLabel())}</strong>, started ${fmtDate(st)}. Only marks since then count for PRs, bests, the Board and charts.` : "You haven’t started a season yet, so every mark ever logged counts."}</p>
+    ${st ? `<label style="max-width:14rem;margin-bottom:.6rem">Season start date<input type="date" id="ns-fix" value="${st}" max="${today()}"></label>` : ""}
+    ${past.length ? `<div class="scroll"><table><thead><tr><th>Past season</th><th>Dates</th></tr></thead><tbody>${past.slice().reverse().map(x => `<tr><td>${esc(x.name)}</td><td>${x.start ? fmtDate(x.start) : "Start"} – ${x.end ? fmtDate(x.end) : "—"}</td></tr>`).join("")}</tbody></table></div><p class="note">Past seasons stay saved. Download one any time from Download data.</p>` : ""}
+    <h3 style="margin:1rem 0 .5rem">Start a new season</h3>
+    <p class="note">Download a backup of this season first (Download data, below). Then:</p>
+    <div class="grid2"><label>Season name<input id="ns-name" maxlength="30" value="${esc(suggest !== seasonLabel() ? suggest : "")}" placeholder="Example: ${esc(suggest)}"></label>
+    <label>Starts on<input type="date" id="ns-date" value="${today()}" max="${today()}"></label></div>
+    <div style="display:grid;gap:.4rem;margin:.7rem 0">
+      <label style="display:flex;grid-template-columns:none;gap:.5rem;align-items:center;font-weight:600"><input type="checkbox" id="ns-seniors" style="width:auto" ${seniors ? "checked" : ""}> Remove 12th graders from the roster${seniors ? ` (${seniors})` : ""}. Their data is kept.</label>
+      <label style="display:flex;grid-template-columns:none;gap:.5rem;align-items:center;font-weight:600"><input type="checkbox" id="ns-up" style="width:auto" checked> Move everyone else up a grade</label>
+      <label style="display:flex;grid-template-columns:none;gap:.5rem;align-items:center;font-weight:600"><input type="checkbox" id="ns-week" style="width:auto" checked> Reset to Week 1 and turn off championship week</label>
+      <label style="display:flex;grid-template-columns:none;gap:.5rem;align-items:center;font-weight:600"><input type="checkbox" id="ns-ann" style="width:auto" checked> Clear the announcement</label>
+    </div>
+    <p class="note">Maxes, workouts, the banner and team look carry over. Athletes retest in Week 1.</p>
+    <p class="err" id="nserr"></p><button class="btn" type="button" id="ns-start">Start new season</button>
+  </details>`;
 }
 function workoutSection() {
   if (!wk.edit) wkLoad();
@@ -1258,7 +1286,9 @@ function viewCoach() {
     <div class="grid3"><label>Name<input id="nn" autocomplete="off"></label><label>Grade<select id="ng">${[9, 10, 11, 12].map(g => `<option>${g}</option>`).join("")}</select></label><label>Group<select id="ngr">${Object.entries(GROUP_NAME).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label></div>
     <p class="err" id="nerr"></p><button class="btn" type="button" id="nadd">Add athlete</button>
     <p class="note" style="margin-top:.8rem">Remove hides an athlete from the app but keeps their logged data in Supabase.</p></details>`;
+  B.newseason = () => newSeasonSection();
   B.export = () => `<details class="card" id="expbox"><summary>Download data</summary><p class="note">Download your team’s data to open in Excel or Google Sheets. Leave the dates blank for everything. Good as a backup too.</p>
+    ${seasonStart() || (C.settings.seasons || []).length ? `<label style="margin-bottom:.6rem;max-width:20rem">Quick pick<select id="ex-season"><option value="">Choose a season…</option>${seasonStart() ? `<option value="${seasonStart()}|">This season (${esc(seasonLabel())})</option>` : ""}${(C.settings.seasons || []).slice().reverse().map(x => `<option value="${x.start || ""}|${x.end || ""}">${esc(x.name)}</option>`).join("")}<option value="|">Everything</option></select></label>` : ""}
     <div class="grid2" style="margin-bottom:.8rem"><label>From<input type="date" id="ex-from" max="${today()}"></label><label>To<input type="date" id="ex-to" max="${today()}"></label></div>
     <button class="btn" type="button" id="ex-all">Download everything (Excel file)</button>
     <p class="note" style="margin:.9rem 0 .4rem">Or one kind at a time (CSV file):</p>
@@ -1280,7 +1310,7 @@ function viewCoach() {
       <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "workouts", "values", "look", "export"] };
+  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "workouts", "values", "look", "newseason", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
@@ -1493,6 +1523,40 @@ document.addEventListener("click", async e => {
     if (error) return failed(error);
     C.settings.week = seasonWeek(); C.settings.program_start = null; preview.open = true; render(); toast("Week is now set by hand"); return;
   }
+  if (t.id === "ns-start") {
+    const name = val("ns-name").trim() || seasonNameFor(val("ns-date") || today()), date = val("ns-date") || today();
+    const seniors = document.getElementById("ns-seniors").checked, up = document.getElementById("ns-up").checked, wkReset = document.getElementById("ns-week").checked, annClear = document.getElementById("ns-ann").checked;
+    nsOpen = true;
+    if (seasonStart() && date <= seasonStart()) return err("nserr", "The new season has to start after " + fmtDate(seasonStart()) + ".");
+    if ((C.settings.seasons || []).some(x => x.name.toLowerCase() === name.toLowerCase()) || name.toLowerCase() === (seasonLabel() || "").toLowerCase()) return err("nserr", "There’s already a season called " + name + ". Pick another name.");
+    const nSen = C.roster.filter(a => a.grade === 12).length;
+    const steps = [`Start “${name}” on ${fmtDate(date)}. PRs and the Board start fresh.`];
+    if (seniors && nSen) steps.push(`Remove ${nSen} 12th grader${nSen > 1 ? "s" : ""} from the roster.`);
+    if (up) steps.push("Move everyone else up a grade.");
+    if (wkReset) steps.push("Reset to Week 1.");
+    if (!confirm(steps.join("\n") + "\n\nLast season’s data stays saved. Continue?")) return;
+    t.disabled = true; t.textContent = "Starting…";
+    try {
+      const d0 = new Date(date + "T12:00:00"); d0.setDate(d0.getDate() - 1);
+      const prevEnd = d0.toISOString().slice(0, 10);
+      const past = [...(C.settings.seasons || []), { name: seasonLabel() || "Everything up to " + new Date(prevEnd + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }), start: seasonStart(), end: prevEnd }];
+      const change = { season_start: date, season_name: name, seasons: past };
+      if (wkReset) Object.assign(change, { program_start: null, week: 1, taper: false });
+      if (annClear) Object.assign(change, { announcement: "", announcement_at: null });
+      const { error } = await db.from("jl_settings").update(change).eq("id", 1);
+      if (error) throw error;
+      Object.assign(C.settings, change);
+      for (const a of C.roster) {
+        if (seniors && a.grade === 12) { const r = await db.from("jl_roster").update({ active: false }).eq("id", a.id); if (r.error) throw r.error; }
+        else if (up && a.grade && a.grade < 12) { const r = await db.from("jl_roster").update({ grade: a.grade + 1 }).eq("id", a.id); if (r.error) throw r.error; }
+      }
+      await refresh(); render(); toast("Welcome to " + (/season$/i.test(name) ? "the " + name : "the " + name + " season") + "!");
+    } catch (x) {
+      console.warn(x); t.disabled = false; t.textContent = "Start new season";
+      err("nserr", "Something didn’t save. Make sure you ran the seasons update in Supabase, then check the roster and try again.");
+    }
+    return;
+  }
   if (t.id === "ann-post" || t.id === "ann-clear") {
     const text = t.id === "ann-clear" ? "" : val("ann-text").trim();
     if (t.id === "ann-post" && !text) return toast("Type a message first");
@@ -1608,6 +1672,13 @@ document.addEventListener("change", async e => {
   if (t.id === "chart-cat") { chartCat = t.value; render(); return; }
   if (t.id === "fx-who" || t.id === "fx-kind") { fix.who = val("fx-who"); fix.kind = val("fx-kind"); fix.open = true; render(); return; }
   if (t.id === "rt-grp") { document.querySelectorAll("tr[data-g]").forEach(tr => { tr.hidden = !(t.value === "all" || tr.dataset.g === t.value); }); return; }
+  if (t.id === "ex-season") { const [f, to] = t.value.split("|"); if (t.value) { document.getElementById("ex-from").value = f; document.getElementById("ex-to").value = to; } return; }
+  if (t.id === "ns-fix") {
+    if (!t.value) { t.value = seasonStart(); return; }
+    const { error } = await db.from("jl_settings").update({ season_start: t.value }).eq("id", 1);
+    if (error) { t.value = seasonStart(); return failed(error); }
+    C.settings.season_start = t.value; nsOpen = true; await refresh(); renderKeep(); toast("Season start date updated"); return;
+  }
   if (t.id === "wk-ph" || t.id === "wk-day") {
     if (viewDirty && !confirm("Switch days? Changes you haven’t saved on this day will be lost.")) { t.value = t.id === "wk-ph" ? wk.ph : wk.day; return; }
     if (t.id === "wk-ph") { wk.ph = t.value; wk.day = WK_DAYS[wk.ph][0][0]; } else wk.day = t.value;
@@ -1675,7 +1746,7 @@ document.addEventListener("change", async e => {
   if (t.id === "bm" || t.id === "bg" || t.id === "bgr") { board = { metric: val("bm"), group: val("bg"), grade: val("bgr") }; render(); }
 });
 
-document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; if (e.target.id === "valbox") valOpen = e.target.open; if (e.target.id === "wkbox") wk.open = e.target.open; }, true);
+document.addEventListener("toggle", e => { if (e.target.id === "fixbox") fix.open = e.target.open; if (e.target.id === "meetbox") meetForm.open = e.target.open; if (e.target.id === "seasonbox") preview.open = e.target.open; if (e.target.id === "valbox") valOpen = e.target.open; if (e.target.id === "wkbox") wk.open = e.target.open; if (e.target.id === "nsbox") nsOpen = e.target.open; }, true);
 
 // ---------- start ----------
 async function boot() {
