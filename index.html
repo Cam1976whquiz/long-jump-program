@@ -1368,6 +1368,15 @@ function viewCoach() {
   B.rules = () => `<details class="card"><summary>Warm-up & rules</summary>
     <p><strong>Warm-up (10 min):</strong> jog or skips, leg swings, walking lunges with reach, glute bridges, A-skips, 2 light sets of the first lift.</p>
     <ul><li>Plyos before lifting, on grass, turf or runway.</li><li>Spotter on every squat and bench set.</li><li>Pain that changes how you move: stop and see the trainer.</li><li>Check in every day you lift.</li></ul></details>`;
+  B.notify = () => {
+    const msg = pushState === "on" ? `<p class="checked" style="margin:0">Notifications are on for this phone. You’ll get every announcement, the same as the athletes.</p>`
+      : pushState === "unknown" ? `<p class="muted" style="margin:0">Checking this phone…</p>`
+      : pushState === "unsupported" ? `<p class="muted" style="margin:0">This phone’s browser can’t get notifications. Try Chrome on Android, or the home-screen app on iPhone.</p>`
+      : pushState === "needs-install" ? `<p class="muted" style="margin:0">On iPhone, add Duncan Jumps to your Home Screen first (Share → Add to Home Screen), then open it from the icon and come back here.</p>`
+      : pushState === "blocked" ? `<p class="muted" style="margin:0">Notifications are blocked for this app. Turn them on in your phone’s Settings, then come back.</p>`
+      : `<p class="muted" style="margin:0 0 .6rem">Get the announcements on this phone too, even when the app is closed. You don’t need to pick an athlete.</p><button class="btn" type="button" id="push-on">Turn on notifications</button>`;
+    return `<div class="card"><h2 style="margin-top:0">Notifications on this phone</h2>${msg}</div>`;
+  };
   B.look = () => `<details class="card"><summary>Team look & home screen icon</summary>
     <div class="grid2"><label>App name<input id="tapp" value="${esc(s.app_name)}"></label><label>School<input id="tschool" value="${esc(s.school)}"></label>
     <label>Mascot<input id="tmascot" value="${esc(s.mascot)}"></label><span></span>
@@ -1381,7 +1390,7 @@ function viewCoach() {
       <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["season", "workouts", "values", "look", "newseason", "export"] };
+  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "season", "workouts", "values", "look", "newseason", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
