@@ -260,7 +260,6 @@ const V = {
   scoop: "https://www.youtube.com/watch?v=UmLEPjElr4s",
   bench: "https://www.youtube.com/watch?v=gRVjAtPip0Y",
   row: "https://www.youtube.com/watch?v=ZRSGpBUVcNw",
-  deadbug: "https://www.youtube.com/watch?v=bxn9FBrt4-A",
   sideplank: "https://www.youtube.com/watch?v=44ND4bOB-T0",
   plank: "https://www.youtube.com/watch?v=mwlp75MS6Rg",
   latlunge: "https://www.youtube.com/watch?v=4NlJdSzHeUg",
@@ -300,8 +299,7 @@ const DEFAULT_WORKOUTS = {
       X("Dumbbell row", 3, 10, { note: "Each arm.", video: V.row }),
       X("Step-up", 3, 8, { note: "Knee-high box, each leg. Drive through the whole foot.", video: V.step }),
       X("Hip thrust", 3, 10, { note: "Squeeze your glutes at the top.", video: V.hip }),
-      X("Nordic hamstring curl", 3, 4, { note: "Lower slowly, push back up with your hands.", video: V.nordic }),
-      X("Dead bug", 3, 8, { note: "Each side.", video: V.deadbug })] },
+      X("Nordic hamstring curl", 3, 4, { note: "Lower slowly, push back up with your hands.", video: V.nordic })] },
     C: { title: "Day C: Power and posterior chain", items: [
       X("Med ball scoop toss", 3, 5, { note: "Forward toss, max effort, full rest.", video: V.scoop }),
       X("Kettlebell swing", 3, 10, { note: "Snap the hips.", video: V.kb }),
@@ -390,7 +388,7 @@ const dayBtn = (k, D) => (/^[ABC]$/.test(k) ? "Day " + k : "Lift " + k) + " · "
 const setsText = it => { const n = it.sets.length, r = it.sets[0][1], p = it.sets[0][0]; return n + " × " + r + (it.unit === "sec" ? " sec" : "") + (it.lift && p ? " @ " + p + "%" : ""); };
 // ---------- Plyo & sprint blocks (follow the season) ----------
 const PV = {
-  pogo: "https://www.youtube.com/watch?v=j0nl5dWuqN4", snap: "https://www.youtube.com/watch?v=fXWPPaRdybI",
+  pogo: "https://www.youtube.com/watch?v=j0nl5dWuqN4",
   broad: "https://www.youtube.com/watch?v=z1IDJMMg024", skipht: "https://www.youtube.com/watch?v=qp7hxfmeePo",
   bounds: "https://www.youtube.com/watch?v=eIjuMzIFREs", hurdle: "https://www.youtube.com/watch?v=r47D5ITtVf0",
   latbound: "https://www.youtube.com/watch?v=niEGdFUQ6sY", slbound: "https://www.youtube.com/watch?v=I7ChaipZVM4",
@@ -414,7 +412,7 @@ const PLYO_BANDS = {
 };
 const PLYO_PLAN = {
   LJ: {
-    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Snap-downs", "3 × 3", "snap"), D("Broad jump, stick the landing", "3 × 3", "broad"), D("Skips for height", "2 × 20 m", "skipht"), D("Accelerations", "4 × 20 m", "accel")],
+    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Broad jump, stick the landing", "3 × 3", "broad"), D("Skips for height", "2 × 20 m", "skipht"), D("Accelerations", "4 × 20 m", "accel")],
     b2: [D("Pogo hops", "2 × 10", "pogo"), D("Alternate-leg bounds", "3 × 20 m", "bounds"), D("Low hurdle hops", "3 × 5", "hurdle"), D("Lateral bounds", "2 × 5 each side", "latbound"), D("Accelerations", "6 × 20 m + 3 × 30 m", "accel")],
     b3: [D("Single-leg bounds", "3 × 5 each leg", "slbound"), D("Alternate-leg bounds", "3 × 30 m", "bounds"), D("Short-approach pop-ups", "6 jumps", "ljpop"), D("Hurdle hops", "3 × 5", "hurdle"), D("Sprints", "4 × 30 m + 3 × 20 m fly", "fly")],
     b4: [D("Bounds for distance", "4 × 6 bounds, measure them", "bounds"), D("4–6 step pop-ups", "6 jumps", "ljpop"), D("Short-approach jumps into the pit", "4 jumps", "ljshort"), D("Sprints", "3 × 30 m + 3 × 20 m fly", "fly")],
@@ -422,7 +420,7 @@ const PLYO_PLAN = {
     in2: [...LIGHT, D("Pop-ups, easy", "3 jumps", "ljpop")]
   },
   HJ: {
-    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Snap-downs", "3 × 3", "snap"), D("Skips for height", "2 × 20 m", "skipht"), D("Scissor jumps, low bar", "6 jumps", "scissor"), D("Accelerations", "4 × 20 m", "accel")],
+    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Skips for height", "2 × 20 m", "skipht"), D("Scissor jumps, low bar", "6 jumps", "scissor"), D("Accelerations", "4 × 20 m", "accel")],
     b2: [D("Pogo hops", "2 × 10", "pogo"), D("Low hurdle hops", "3 × 5", "hurdle"), D("Lateral bounds", "2 × 5 each side", "latbound"), D("Circle runs", "4 circles", "circle"), D("Scissor jumps", "6 jumps", "scissor")],
     b3: [D("Single-leg pop-ups, takeoff leg", "3 × 5", "hjpop"), D("J-curve runs", "4 runs", "jcurve"), D("Hurdle hops", "3 × 5", "hurdle"), D("Short-approach pop-ups", "6 jumps", "hjpop"), D("Flying sprints", "3 × 20 m fly", "fly")],
     b4: [D("J-curve runs with takeoff", "4 runs", "jcurve"), D("Short-approach jumps over the bar", "6 jumps", "hjpop"), D("Single-leg pop-ups", "2 × 5", "hjpop"), D("Flying sprints", "3 × 20 m fly", "fly")],
@@ -430,7 +428,7 @@ const PLYO_PLAN = {
     in2: [...LIGHT, D("J-curve runs, easy", "2 runs", "jcurve")]
   },
   Both: {
-    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Snap-downs", "3 × 3", "snap"), D("Broad jump, stick the landing", "3 × 3", "broad"), D("Skips for height", "2 × 20 m", "skipht"), D("Scissor jumps, low bar", "4 jumps", "scissor")],
+    b1: [D("Pogo hops", "2 × 10", "pogo"), D("Broad jump, stick the landing", "3 × 3", "broad"), D("Skips for height", "2 × 20 m", "skipht"), D("Scissor jumps, low bar", "4 jumps", "scissor")],
     b2: [D("Alternate-leg bounds", "2 × 20 m", "bounds"), D("Low hurdle hops", "3 × 5", "hurdle"), D("Lateral bounds", "2 × 5 each side", "latbound"), D("Circle runs", "3 circles", "circle"), D("Accelerations", "4 × 20 m", "accel")],
     b3: [D("Single-leg bounds", "2 × 5 each leg", "slbound"), D("Long jump pop-ups", "4 jumps", "ljpop"), D("J-curve runs", "3 runs", "jcurve"), D("High jump pop-ups", "4 jumps", "hjpop"), D("Flying sprints", "3 × 20 m fly", "fly")],
     b4: [D("Bounds for distance", "3 × 6 bounds", "bounds"), D("Long jump pop-ups", "4 jumps", "ljpop"), D("J-curve runs with takeoff", "3 runs", "jcurve"), D("Flying sprints", "3 × 20 m fly", "fly")],
