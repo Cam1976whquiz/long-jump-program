@@ -591,6 +591,10 @@ async function loadRecent() {
   C.recent = R.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const ml = await db.from("jl_max_log").select("athlete_id,lift,method,lb,old_method,old_lb,created_at").order("created_at", { ascending: false }).limit(25);
   C.maxLog = ml.error ? [] : ml.data;
+  const cl = await db.rpc("jl_coach_list");
+  C.coaches = cl.error ? null : cl.data.map(r => r.email);
+  const { data: { session: ses } } = await db.auth.getSession();
+  C.myEmail = ses && ses.user ? String(ses.user.email || "").toLowerCase() : "";
   const ps = await db.from("jl_push_subs").select("athlete_id");
   C.pushCount = ps.error ? null : ps.data.length;
   C.pushIds = ps.error ? null : new Set(ps.data.map(r => r.athlete_id).filter(Boolean));
@@ -615,10 +619,11 @@ function renderTabs() {
 function render() { viewDirty = false; renderPage(); if (document.getElementById("vals-track")) showVal(valIdx, false); }
 // Re-render without losing scroll position or which sections were open
 function renderKeep() {
-  const openSet = new Set([...document.querySelectorAll("#view details[open] > summary")].map(s => s.textContent.trim()));
+  const key = s => s.textContent.trim().replace(/\s*\([^)]*\)$/, ""); // "Coaches (3)" and "Coaches (4)" are the same section
+  const openSet = new Set([...document.querySelectorAll("#view details[open] > summary")].map(key));
   const hadDetails = document.querySelectorAll("#view details").length > 0, y = window.scrollY;
   render();
-  if (hadDetails) document.querySelectorAll("#view details").forEach(d => { const k = d.querySelector("summary").textContent.trim(); d.open = openSet.has(k); });
+  if (hadDetails) document.querySelectorAll("#view details").forEach(d => { d.open = openSet.has(key(d.querySelector("summary"))); });
   window.scrollTo(0, y);
 }
 
@@ -1390,6 +1395,19 @@ function viewCoach() {
       : `<p class="muted" style="margin:0 0 .6rem">Get the announcements on this phone too, even when the app is closed. You don’t need to pick an athlete.</p><button class="btn" type="button" id="push-on">Turn on notifications</button>`;
     return `<div class="card"><h2 style="margin-top:0">Notifications on this phone</h2>${msg}</div>`;
   };
+  B.coaches = () => {
+    if (!C.coaches) return `<details class="card"><summary>Coaches</summary><p class="muted">To manage coaches here, run <strong>coaches-update.sql</strong> in Supabase (SQL Editor → New query → Run), then tap Refresh.</p></details>`;
+    return `<details class="card" id="coachbox"><summary>Coaches (${C.coaches.length})</summary>
+      <p class="note">Everyone on this list signs in on the Coach tab with their own email and password and sees the same Coach tab as you: roster, results, attendance, announcements and settings.</p>
+      <table><tbody>${C.coaches.map(e => `<tr><td style="word-break:break-all">${esc(e)}${e.toLowerCase() === C.myEmail ? ` <span class="muted small">(you)</span>` : ""}</td><td class="num">${e.toLowerCase() === C.myEmail ? "" : `<button class="btn ghost small" type="button" data-rmcoach="${esc(e)}">Remove</button>`}</td></tr>`).join("")}</tbody></table>
+      <h3 style="margin:1rem 0 .3rem">Add a coach</h3>
+      <div class="row" style="flex-wrap:wrap;gap:.5rem"><input type="email" id="newcoach" placeholder="coach@school.org" autocomplete="off" style="flex:1;min-width:12rem"><button class="btn" type="button" id="addcoach">Add</button></div>
+      <p class="note" style="margin-top:.8rem"><strong>Then give them a login</strong> (one time, on a computer):<br>
+      1. In Supabase, open <strong>Authentication → Users</strong>.<br>
+      2. Click <strong>Add user → Create new user</strong>.<br>
+      3. Enter the same email and a password, leave <strong>Auto Confirm User</strong> checked, and click <strong>Create user</strong>.<br>
+      4. Send them the app link and the password. They sign in on the Coach tab and can change the password in Supabase later if needed.</p></details>`;
+  };
   B.look = () => `<details class="card"><summary>Team look & home screen icon</summary>
     <div class="grid2"><label>App name<input id="tapp" value="${esc(s.app_name)}"></label><label>School<input id="tschool" value="${esc(s.school)}"></label>
     <label>Mascot<input id="tmascot" value="${esc(s.mascot)}"></label><span></span>
@@ -1403,7 +1421,7 @@ function viewCoach() {
       <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "pushlist", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "season", "workouts", "values", "look", "newseason", "export"] };
+  const TABS_C = { today: ["glance", "ann", "pushlist", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "coaches", "season", "workouts", "values", "look", "newseason", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
@@ -1649,6 +1667,21 @@ document.addEventListener("click", async e => {
       err("nserr", "Something didn’t save. Make sure you ran the seasons update in Supabase, then check the roster and try again.");
     }
     return;
+  }
+  if (t.id === "addcoach") {
+    const inp = document.getElementById("newcoach"); const email = (inp.value || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast("Type the coach’s full email address.");
+    if ((C.coaches || []).includes(email)) return toast("That coach is already on the list.");
+    t.disabled = true; const { error } = await db.rpc("jl_add_coach", { new_email: email }); t.disabled = false;
+    if (error) { console.warn(error); return toast("Didn’t add. " + (error.message || "Try again.")); }
+    C.coaches = [...(C.coaches || []), email].sort(); renderKeep(); return toast("Added " + email + ". Now create their login in Supabase.");
+  }
+  if (t.dataset.rmcoach) {
+    const email = t.dataset.rmcoach;
+    if (!confirm("Remove " + email + " as a coach? They’ll lose access to the Coach tab.")) return;
+    t.disabled = true; const { error } = await db.rpc("jl_remove_coach", { old_email: email });
+    if (error) { t.disabled = false; console.warn(error); return toast("Didn’t remove. " + (error.message || "Try again.")); }
+    C.coaches = C.coaches.filter(e => e !== email); renderKeep(); return toast("Removed " + email);
   }
   if (t.id === "push-on") { t.disabled = true; await turnOnPush(); return; }
   if (t.id === "push-hide") { LS.set("jl-push-hide", String(Date.now() + 7 * 864e5)); render(); return; }
