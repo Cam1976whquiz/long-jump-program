@@ -591,8 +591,10 @@ async function loadRecent() {
   C.recent = R.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const ml = await db.from("jl_max_log").select("athlete_id,lift,method,lb,old_method,old_lb,created_at").order("created_at", { ascending: false }).limit(25);
   C.maxLog = ml.error ? [] : ml.data;
-  const ps = await db.from("jl_push_subs").select("id", { count: "exact", head: true });
-  C.pushCount = ps.error ? null : ps.count;
+  const ps = await db.from("jl_push_subs").select("athlete_id");
+  C.pushCount = ps.error ? null : ps.data.length;
+  C.pushIds = ps.error ? null : new Set(ps.data.map(r => r.athlete_id).filter(Boolean));
+  C.pushOther = ps.error ? 0 : ps.data.filter(r => !r.athlete_id || !C.roster.some(a => a.id === r.athlete_id)).length;
 }
 
 // ---------- rendering ----------
@@ -1335,6 +1337,17 @@ function viewCoach() {
     ${C.roster.map(a => `<tr data-g="${a.group}"><td>${esc(a.name)}<br><span class="muted small">${GROUP_NAME[a.group]}</span></td>${Object.entries(SPEED).map(([k, [l, u]]) => `<td><input type="number" inputmode="decimal" min="0" step="${u === "s" ? "0.01" : "1"}" data-rt="${a.id}|${k}" style="width:5.5rem" aria-label="${esc(a.name)} ${l}"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
     <p class="err" id="rterr"></p><button class="btn" type="button" id="rtsave">Save all times</button>` : `<p class="muted">Add athletes in Team → Roster first.</p>`}</details>`;
   B.fix = () => `${fixSection()}`;
+  B.pushlist = () => {
+    if (!C.pushIds) return `<details class="card"><summary>Who gets notifications</summary><p class="muted">Couldn’t load the list. If you haven’t yet, run the notifications update in Supabase, then tap Refresh.</p></details>`;
+    const on = C.roster.filter(a => C.pushIds.has(a.id)), off = C.roster.filter(a => !C.pushIds.has(a.id));
+    const chips = (list, plain) => list.map(a => `<span class="tag" style="margin:0 .3rem .3rem 0;display:inline-block${plain ? ";background:transparent;color:var(--text);border:1px solid var(--border, #c8ccd2)" : ""}">${esc(a.name)}</span>`).join("");
+    return `<details class="card"><summary>Who gets notifications (${on.length} of ${C.roster.length})</summary>
+      <p class="note">Athletes turn notifications on themselves: open the app from the home-screen icon, pick their name, then Today → Turn on → Allow.</p>
+      <h3 style="margin:.6rem 0 .3rem">Not turned on yet (${off.length})</h3>${off.length ? `<div>${chips(off, true)}</div>` : `<p class="checked" style="margin:0">Everyone on the roster has them on.</p>`}
+      <h3 style="margin:.8rem 0 .3rem">Turned on (${on.length})</h3>${on.length ? `<div>${chips(on)}</div>` : `<p class="muted" style="margin:0">Nobody yet.</p>`}
+      ${C.pushOther ? `<p class="note" style="margin-top:.6rem">Plus ${C.pushOther} other phone${C.pushOther === 1 ? "" : "s"}, such as coaches’ phones.</p>` : ""}
+      <p class="note">An athlete who turns them on from more than one phone is counted once.</p></details>`;
+  };
   B.att = () => `<details class="card" open><summary>Attendance</summary><p class="note">One check-in per athlete per day. Today first.</p><div class="scroll"><table class="sticky1"><thead><tr><th>Athlete</th>${days.map(d => `<th class="num">${d.slice(5)}</th>`).join("")}<th class="num">7-day</th></tr></thead><tbody>
     ${C.roster.map(a => { const n = days.filter(d => C.checkins.some(c => c.athlete_id === a.id && c.check_date === d)); return `<tr><td>${esc(a.name)}</td>${days.map(d => `<td class="num">${n.includes(d) ? "✓" : ""}</td>`).join("")}<td class="num">${n.length}/7</td></tr>`; }).join("")}</tbody></table></div>
     <p class="note">Today: ${C.roster.filter(a => checkedToday(a.id)).length} of ${C.roster.length} checked in. Full history is in Supabase, table jl_checkins.</p></details>`;
@@ -1390,7 +1403,7 @@ function viewCoach() {
       <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "season", "workouts", "values", "look", "newseason", "export"] };
+  const TABS_C = { today: ["glance", "ann", "pushlist", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "season", "workouts", "values", "look", "newseason", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
