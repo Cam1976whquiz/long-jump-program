@@ -46,6 +46,8 @@ button, input, select { font: inherit; color: inherit; }
 header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--accent); color: var(--on-accent); border-bottom: 4px solid var(--primary); padding: .7rem 1rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; }
 header.top .brand { grid-column: 2; text-align: center; }
 header.top .who { grid-column: 3; justify-self: end; max-width: 100%; }
+.schedrow { display: grid; gap: .45rem; padding: .7rem; border: 1px solid var(--line, #d9dde3); border-radius: 10px; margin-top: .6rem; }
+.schedrow.past { opacity: .6; }
 .brand { font-family: var(--head); font-size: 1.7rem; line-height: 1; letter-spacing: .01em; }
 .brand small { display: block; font-family: var(--body); font-size: .8rem; opacity: .85; letter-spacing: 0; }
 .who { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.5); color: var(--on-accent); border-radius: 999px; padding: .3rem .8rem; cursor: pointer; font-weight: 600; max-width: 50%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -376,7 +378,29 @@ function startWeek(startDate) {
   return Math.max(1, Math.floor((n - s) / 86400000 / 7) + 1);
 }
 const seasonWeek = () => C.settings.program_start ? startWeek(C.settings.program_start) : (Number(C.settings.week) || 1);
-const currentPlan = () => buildPlan(seasonWeek(), !!C.settings.taper);
+// ---------- Meet schedule ----------
+const meetList = () => (Array.isArray(C.settings.meets) ? C.settings.meets : []).filter(m => m && m.date && m.name).slice().sort((a, b) => a.date.localeCompare(b.date));
+const nextMeet = () => meetList().find(m => m.date >= today());
+function weekBounds() { // Monday to Sunday of this week, as dates like 2027-03-01
+  const d = new Date(today() + "T12:00:00"), back = (d.getDay() + 6) % 7;
+  return [today(-back), today(6 - back)];
+}
+const champMeetThisWeek = () => { const [a, b] = weekBounds(); return meetList().find(m => m.champ && m.date >= a && m.date <= b); };
+const isTaper = () => !!C.settings.taper || !!champMeetThisWeek();
+const meetDay = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+function daysUntil(d) { return Math.round((new Date(d + "T12:00:00") - new Date(today() + "T12:00:00")) / 86400000); }
+const untilText = n => n === 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`;
+function meetCard() {
+  const m = nextMeet(); if (!m) return "";
+  const n = daysUntil(m.date), later = meetList().filter(x => x.date >= today() && x !== m);
+  return `<div class="card meetnext"><div class="row spread" style="align-items:flex-start;gap:.6rem"><div><div class="muted small" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700">Next meet</div>
+      <div style="font:700 1.25rem/1.15 var(--head);margin:.15rem 0">${esc(m.name)}${m.champ ? ` <span class="tag">Championship</span>` : ""}</div>
+      <div class="muted">${meetDay(m.date)}${m.location ? " · " + esc(m.location) : ""}</div></div>
+      <div style="text-align:center;min-width:4.5rem"><div style="font:700 ${n > 1 ? "2rem" : "1.2rem"}/1 var(--head);color:var(--primary)">${n > 1 ? n : untilText(n)}</div>${n > 1 ? `<div class="muted small">days</div>` : ""}</div></div>
+    ${later.length ? `<details style="margin-top:.6rem"><summary class="small" style="cursor:pointer;font-weight:600">Rest of the schedule (${later.length})</summary>
+      <table style="margin-top:.4rem"><tbody>${later.map(x => `<tr><td style="white-space:nowrap">${meetDay(x.date)}</td><td>${esc(x.name)}${x.champ ? " ★" : ""}${x.location ? `<div class="muted small">${esc(x.location)}</div>` : ""}</td></tr>`).join("")}</tbody></table></details>` : ""}</div>`;
+}
+const currentPlan = () => buildPlan(seasonWeek(), isTaper());
 function planDay(plan) {
   const keys = Object.keys(plan.days);
   if (keys.includes(day)) return day;
@@ -497,6 +521,7 @@ let code = LS.get("jl-team-code") || "";
 let myId = LS.get("jl-me");
 let day = LS.get("jl-day") || defaultDay();
 let tab = "today";
+let schedEdit = null; // coach's meet schedule being edited
 let board = { metric: "squat", group: "all", grade: "all" };
 let refreshedAt = null;
 let fix = { who: "all", kind: "all", open: false };
@@ -535,9 +560,13 @@ async function checkCode() {
   const { data, error } = await db.rpc("jl_check_code");
   return !error && data === true;
 }
+function readSched() {
+  if (!schedEdit) return;
+  document.querySelectorAll("[data-sm]").forEach(el => { const m = schedEdit[Number(el.dataset.sm)]; if (m) m[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value; });
+}
 async function loadSettings() {
   const { data, error } = await db.from("jl_settings").select("*").eq("id", 1).maybeSingle();
-  if (!error && data) C.settings = data;
+  if (!error && data) { C.settings = data; if (!viewDirty) schedEdit = null; }
 }
 // ---------- Seasons ----------
 // Only this season's marks count for PRs, bests, the Board and charts. Older data stays saved.
@@ -825,7 +854,7 @@ function checkedToday(id) { return C.checkins.some(c => c.athlete_id === id && c
 function savedSet(ex, n) { return C.mySets.find(l => l.log_date === today() && l.exercise === ex && l.set_no === n); }
 function viewToday() {
   const a = me(); const plan = currentPlan(); day = planDay(plan); const D = plan.days[day]; const w = seasonWeek();
-  let h = `${annBanner()}${pushCard()}${valuesBanner()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
+  let h = `${annBanner()}${pushCard()}${valuesBanner()}${meetCard()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
   <p class="muted">Week ${w} · ${PHASES[plan.ph].name}${plan.taper ? " · Championship week" : ""} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
   <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
   <div class="seg" role="group" aria-label="Workout day" style="margin-bottom:1rem">${Object.entries(plan.days).map(([k, Dk]) => `<button type="button" data-day="${k}" aria-pressed="${k === day}">${dayBtn(k, Dk)}</button>`).join("")}</div>
@@ -1244,7 +1273,7 @@ function valuesSection() {
   </details>`;
 }
 function seasonSection() {
-  const s = C.settings, w = seasonWeek(), pw = preview.week || w, plan = buildPlan(pw, phaseOf(pw) === "in" && !!s.taper);
+  const s = C.settings, w = seasonWeek(), pw = preview.week || w, plan = buildPlan(pw, phaseOf(pw) === "in" && (pw === w ? isTaper() : !!s.taper));
   const auto = !!s.program_start;
   return `<details class="card" id="seasonbox" ${preview.open ? "open" : ""}><summary>Season plan</summary>
     <p class="note">Workouts change on their own with the week. Set the Monday of week 1 and the week moves forward every Monday, or set the week by hand.</p>
@@ -1254,6 +1283,7 @@ function seasonSection() {
     <div class="scroll" style="margin-top:.8rem"><table><thead><tr><th>Weeks</th><th>Phase</th><th>Lift days</th></tr></thead><tbody>
     ${Object.entries(PHASES).map(([k, P]) => `<tr${phaseOf(w) === k ? ' style="font-weight:700"' : ""}><td>${P.weeks}${phaseOf(w) === k ? " ← now" : ""}</td><td>${P.name}</td><td>${P.days}</td></tr>`).join("")}</tbody></table></div>
     <label style="display:flex;grid-template-columns:none;align-items:center;gap:.5rem;font-weight:600"><input type="checkbox" id="sp-taper" style="width:auto" ${s.taper ? "checked" : ""}> Championship week (in season only): light Lift 2 at half the sets, no Lift 1</label>
+    ${champMeetThisWeek() && !s.taper ? `<p class="note">Championship week is on automatically this week because <strong>${esc(champMeetThisWeek().name)}</strong> is marked as a championship meet in the Meet schedule.</p>` : ""}
     <h3 style="margin:1.1rem 0 .5rem">See any week’s workouts</h3>
     <label style="max-width:14rem">Week<select id="sp-prev">${Array.from({ length: Math.max(12, w + 1) }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === pw ? "selected" : ""}>Week ${n}${n === w ? " (now)" : ""}</option>`).join("")}</select></label>
     <p class="note" style="margin-top:.5rem">${PHASES[plan.ph].name}. ${plan.note} Percentages are of each athlete’s training max.</p>
@@ -1395,6 +1425,22 @@ function viewCoach() {
       : `<p class="muted" style="margin:0 0 .6rem">Get the announcements on this phone too, even when the app is closed. You don’t need to pick an athlete.</p><button class="btn" type="button" id="push-on">Turn on notifications</button>`;
     return `<div class="card"><h2 style="margin-top:0">Notifications on this phone</h2>${msg}</div>`;
   };
+  B.sched = () => {
+    if (!("meets" in C.settings)) return `<details class="card"><summary>Meet schedule</summary><p class="muted">To use the meet schedule, run <strong>meet-schedule-update.sql</strong> in Supabase (SQL Editor → New query → Run), then tap Refresh.</p></details>`;
+    if (!schedEdit) schedEdit = meetList().map(m => ({ ...m }));
+    const past = m => m.date && m.date < today();
+    return `<details class="card" id="schedbox"><summary>Meet schedule (${meetList().length})</summary>
+      <p class="note">Athletes see the next meet and a countdown at the top of their Today page. Check <strong>Champ</strong> for conference, regionals or state: that week automatically becomes championship week (light Lift 2 only).</p>
+      ${schedEdit.length ? schedEdit.map((m, i) => `<div class="schedrow${past(m) ? " past" : ""}">
+        <div class="row" style="gap:.5rem;align-items:center"><input type="date" data-sm="${i}" data-f="date" value="${esc(m.date || "")}" aria-label="Meet date" style="flex:1">
+          <label style="display:flex;grid-template-columns:none;align-items:center;gap:.35rem;font-weight:600;white-space:nowrap"><input type="checkbox" data-sm="${i}" data-f="champ" ${m.champ ? "checked" : ""} style="width:auto"> Champ</label></div>
+        <input type="text" data-sm="${i}" data-f="name" value="${esc(m.name || "")}" maxlength="60" placeholder="Meet name" aria-label="Meet name">
+        <div class="row" style="gap:.5rem;align-items:center"><input type="text" data-sm="${i}" data-f="location" value="${esc(m.location || "")}" maxlength="60" placeholder="Location (optional)" aria-label="Location" style="flex:1">
+          <button class="btn ghost small" type="button" data-smrm="${i}">Remove</button></div>
+        ${past(m) ? `<div class="muted small">Already happened</div>` : ""}</div>`).join("") : `<p class="muted">No meets yet.</p>`}
+      <div class="row" style="gap:.5rem;margin-top:.7rem;flex-wrap:wrap"><button class="btn ghost" type="button" id="sm-add">+ Add a meet</button><button class="btn" type="button" id="sm-save">Save schedule</button></div>
+      <p class="note">Past meets stay on the list in gray, so you can see the whole season.</p></details>`;
+  };
   B.coaches = () => {
     if (!C.coaches) return `<details class="card"><summary>Coaches</summary><p class="muted">To manage coaches here, run <strong>coaches-update.sql</strong> in Supabase (SQL Editor → New query → Run), then tap Refresh.</p></details>`;
     return `<details class="card" id="coachbox"><summary>Coaches (${C.coaches.length})</summary>
@@ -1419,12 +1465,13 @@ function viewCoach() {
       <div><div style="font:700 2rem/1 var(--head)">${here.length}/${C.roster.length}</div><div class="muted small">checked in today</div></div>
       <div><div style="font:700 2rem/1 var(--head)">${seasonWeek()}</div><div class="muted small">${PHASES[phaseOf(seasonWeek())].name}</div></div>
       <div><div style="font:700 2rem/1 var(--head)">${prs.length}</div><div class="muted small">PRs this week</div></div></div>
+    ${nextMeet() ? `<p class="note" style="margin:.8rem 0 0"><strong>Next meet:</strong> ${esc(nextMeet().name)}, ${meetDay(nextMeet().date)} (${untilText(daysUntil(nextMeet().date)).toLowerCase()})</p>` : ""}
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "pushlist", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "coaches", "season", "workouts", "values", "look", "newseason", "export"] };
+  const TABS_C = { today: ["glance", "ann", "pushlist", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "coaches", "sched", "season", "workouts", "values", "look", "newseason", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
-  <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${s.taper && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
+  <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${isTaper() && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
   <div class="seg" role="tablist" aria-label="Coach sections" style="margin:.2rem 0 1rem">${COACH_TABS.map(([k, l]) => `<button type="button" role="tab" data-ctab="${k}" aria-selected="${k === coachTab}" aria-pressed="${k === coachTab}">${l}</button>`).join("")}</div>
   ${TABS_C[coachTab].map(k => B[k]()).join("\n")}`;
 }
@@ -1667,6 +1714,18 @@ document.addEventListener("click", async e => {
       err("nserr", "Something didn’t save. Make sure you ran the seasons update in Supabase, then check the roster and try again.");
     }
     return;
+  }
+  if (t.id === "sm-add" || t.dataset.smrm !== undefined || t.id === "sm-save") {
+    readSched();
+    if (t.id === "sm-add") { if (schedEdit.length >= 40) return toast("That’s the most meets the schedule holds."); const last = schedEdit[schedEdit.length - 1]; schedEdit.push({ date: last && last.date ? (() => { const d = new Date(last.date + "T12:00:00"); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); })() : "", name: "", location: "", champ: false }); renderKeep(); const ins = document.querySelectorAll('[data-f="name"]'); if (ins.length) ins[ins.length - 1].focus(); return; }
+    if (t.dataset.smrm !== undefined) { schedEdit.splice(Number(t.dataset.smrm), 1); viewDirty = true; renderKeep(); return toast("Removed. Tap Save schedule to keep the change."); }
+    const rows = schedEdit.filter(m => m.date || m.name || m.location);
+    const bad = rows.findIndex(m => !m.date || !m.name.trim());
+    if (bad >= 0) return toast(`Meet ${bad + 1} needs both a date and a name.`);
+    const clean = rows.map(m => ({ date: m.date, name: m.name.trim().slice(0, 60), location: (m.location || "").trim().slice(0, 60), champ: !!m.champ })).sort((a, b) => a.date.localeCompare(b.date));
+    t.disabled = true; const { error } = await db.from("jl_settings").update({ meets: clean }).eq("id", 1); t.disabled = false;
+    if (error) return failed(error);
+    C.settings.meets = clean; schedEdit = clean.map(m => ({ ...m })); viewDirty = false; renderKeep(); return toast("Schedule saved for everyone");
   }
   if (t.id === "addcoach") {
     const inp = document.getElementById("newcoach"); const email = (inp.value || "").trim().toLowerCase();
