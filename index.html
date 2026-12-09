@@ -43,7 +43,9 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.45 v
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--accent); }
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
-header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--accent); color: var(--on-accent); border-bottom: 4px solid var(--primary); padding: .7rem 1rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--accent); color: var(--on-accent); border-bottom: 4px solid var(--primary); padding: .7rem 1rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; }
+header.top .brand { grid-column: 2; text-align: center; }
+header.top .who { grid-column: 3; justify-self: end; max-width: 100%; }
 .brand { font-family: var(--head); font-size: 1.7rem; line-height: 1; letter-spacing: .01em; }
 .brand small { display: block; font-family: var(--body); font-size: .8rem; opacity: .85; letter-spacing: 0; }
 .who { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.5); color: var(--on-accent); border-radius: 999px; padding: .3rem .8rem; cursor: pointer; font-weight: 600; max-width: 50%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
