@@ -46,6 +46,14 @@ button, input, select { font: inherit; color: inherit; }
 header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--accent); color: var(--on-accent); border-bottom: 4px solid var(--primary); padding: .7rem 1rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; }
 header.top .brand { grid-column: 2; text-align: center; }
 header.top .who { grid-column: 3; justify-self: end; max-width: 100%; }
+.card.meetday { background: #000; color: #fff; border-top: 4px solid var(--primary); }
+.card.meetday .tag { background: var(--primary); color: #fff; }
+.mdlist { list-style: none; margin: .4rem 0 0; padding: 0; }
+.mdlist li { border-bottom: 1px solid var(--line, #d9dde3); }
+.mdlist li:last-child { border-bottom: 0; }
+.mdlist label { display: flex; grid-template-columns: none; align-items: center; gap: .7rem; padding: .65rem .1rem; font-weight: 500; cursor: pointer; min-height: 44px; }
+.mdlist input { width: 1.35rem; height: 1.35rem; flex: none; accent-color: var(--primary); }
+.mdlist input:checked + span { text-decoration: line-through; opacity: .55; }
 .schedrow { display: grid; gap: .45rem; padding: .7rem; border: 1px solid var(--line, #d9dde3); border-radius: 10px; margin-top: .6rem; }
 .schedrow.past { opacity: .6; }
 .brand { font-family: var(--head); font-size: 1.7rem; line-height: 1; letter-spacing: .01em; }
@@ -390,8 +398,38 @@ const isTaper = () => !!C.settings.taper || !!champMeetThisWeek();
 const meetDay = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 function daysUntil(d) { return Math.round((new Date(d + "T12:00:00") - new Date(today() + "T12:00:00")) / 86400000); }
 const untilText = n => n === 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`;
+// ---------- Meet day ----------
+const BAG = ["Spikes and spike wrench", "Uniform", "Warm-ups or sweats", "Water and a snack", "Tape or a marker for your marks (jumpers)"];
+const MEET_WARMUP = {
+  LJ: ["Find out when long jump starts and which flight you’re in", "Jog 2 laps", "Drills: A-skips, B-skips, high knees, butt kicks", "Leg swings, front-to-back and side-to-side", "3–4 strides at about 80%", "3 pop-ups off a short approach", "2–3 full approach run-throughs: check your start mark", "Set your check mark", "Stay warm between jumps: jacket on, keep moving"],
+  HJ: ["Find out when high jump starts and the opening height", "Jog 2 laps", "Drills: A-skips, B-skips, high knees, butt kicks", "Leg swings, front-to-back and side-to-side", "3 strides at about 80%", "2 circle runs or J-curve runs", "3 scissor jumps", "2–3 full approach run-throughs: check your marks", "Stay warm between attempts: jacket on, keep moving"],
+  Both: ["Find out when each of your events starts", "Jog 2 laps", "Drills: A-skips, B-skips, high knees, butt kicks", "Leg swings, front-to-back and side-to-side", "3–4 strides at about 80%", "Warm up for your first event: approach run-throughs and check marks", "Between events: stay warm, drink water, re-check your marks", "Before your second event: 2 strides and 2 run-throughs"],
+  SP: ["Find out when your heat runs and report to the clerk on time", "Jog 2 laps", "Drills: A-skips, B-skips, high knees, butt kicks", "Leg swings, front-to-back and side-to-side", "3–4 strides at about 80%", "2–3 accelerations or block starts", "Stay warm until your heat: jacket on, keep moving"]
+};
+const lsList = k => { try { return JSON.parse(LS.get(k) || "[]"); } catch (e) { return []; } };
+function checkList(items, key, idp) {
+  const done = new Set(lsList(key));
+  return `<ul class="mdlist">${items.map((t, i) => `<li><label><input type="checkbox" data-mdk="${esc(key)}" data-mdi="${i}" ${done.has(i) ? "checked" : ""}><span>${esc(t)}</span></label></li>`).join("")}</ul>
+    <p class="muted small" id="${idp}-count" style="margin:.3rem 0 0">${done.size} of ${items.length} done</p>`;
+}
+const meetToday = () => meetList().find(m => m.date === today());
+function meetDayView(a, m) {
+  const wu = MEET_WARMUP[a.group] || MEET_WARMUP.LJ, others = meetList().filter(x => x.date === today() && x !== m);
+  return `<div class="card meetday"><div class="muted small" style="text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:#fff;opacity:.8">Meet day</div>
+      <div style="font:700 1.6rem/1.1 var(--head);margin:.2rem 0">${esc(m.name)}${m.champ ? ` <span class="tag">Championship</span>` : ""}</div>
+      <div style="opacity:.85">${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}${m.location ? " · " + esc(m.location) : ""}</div>
+      ${others.length ? `<div class="small" style="opacity:.85;margin-top:.3rem">Also today: ${others.map(x => esc(x.name)).join(", ")}</div>` : ""}
+      <p style="margin:.7rem 0 0;font-weight:600">No lifting today. Warm up, trust your training, and compete.</p></div>
+    <div class="card"><h3>Before you leave</h3>${checkList(BAG, `jl-bag-${a.id}-${m.date}`, "bag")}</div>
+    <div class="card"><h3>${GROUP_NAME[a.group]} warm-up</h3><p class="note">Tap each step as you do it. Start about 45 minutes before your event.</p>${checkList(wu, `jl-wu-${a.id}-${m.date}`, "wu")}</div>`;
+}
 function meetCard() {
   const m = nextMeet(); if (!m) return "";
+  const me0 = me();
+  if (daysUntil(m.date) === 1 && me0) return `<div class="card meetnext"><div class="muted small" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700">Meet tomorrow</div>
+      <div style="font:700 1.25rem/1.15 var(--head);margin:.15rem 0">${esc(m.name)}${m.champ ? ` <span class="tag">Championship</span>` : ""}</div>
+      <div class="muted">${meetDay(m.date)}${m.location ? " · " + esc(m.location) : ""}</div>
+      <details style="margin-top:.6rem"><summary class="small" style="cursor:pointer;font-weight:600">Pack your bag tonight</summary>${checkList(BAG, `jl-bag-${me0.id}-${m.date}`, "bag")}</details></div>`;
   const n = daysUntil(m.date), later = meetList().filter(x => x.date >= today() && x !== m);
   return `<div class="card meetnext"><div class="row spread" style="align-items:flex-start;gap:.6rem"><div><div class="muted small" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700">Next meet</div>
       <div style="font:700 1.25rem/1.15 var(--head);margin:.15rem 0">${esc(m.name)}${m.champ ? ` <span class="tag">Championship</span>` : ""}</div>
@@ -521,6 +559,7 @@ let code = LS.get("jl-team-code") || "";
 let myId = LS.get("jl-me");
 let day = LS.get("jl-day") || defaultDay();
 let tab = "today";
+let showWorkoutAnyway = false; // on a meet day, the athlete asked to see the normal workout
 let schedEdit = null; // coach's meet schedule being edited
 let board = { metric: "squat", group: "all", grade: "all" };
 let refreshedAt = null;
@@ -677,7 +716,7 @@ window.addEventListener("pageshow", e => { if (e.persisted) autoRefresh(0); });
 window.addEventListener("focus", () => autoRefresh(20000));
 setInterval(() => { if (tab === "coach" || tab === "board") autoRefresh(55000); }, 60000);
 document.addEventListener("input", e => {
-  if (e.target.closest && e.target.closest("#view") && e.target.id !== "find") viewDirty = true;
+  if (e.target.closest && e.target.closest("#view") && e.target.id !== "find" && !(e.target.dataset && e.target.dataset.mdk)) viewDirty = true;
   const k = e.target.dataset && (e.target.dataset.w || e.target.dataset.r); if (k) unsave(k);
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.rname) { e.preventDefault(); e.target.blur(); } });
@@ -854,6 +893,11 @@ function checkedToday(id) { return C.checkins.some(c => c.athlete_id === id && c
 function savedSet(ex, n) { return C.mySets.find(l => l.log_date === today() && l.exercise === ex && l.set_no === n); }
 function viewToday() {
   const a = me(); const plan = currentPlan(); day = planDay(plan); const D = plan.days[day]; const w = seasonWeek();
+  const mt = meetToday();
+  if (mt && !showWorkoutAnyway) return `${annBanner()}${pushCard()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
+    <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
+    ${meetDayView(a, mt)}${valuesBanner()}
+    <p style="text-align:center;margin:1rem 0"><button class="btn ghost small" type="button" id="md-workout">Show the workout instead</button></p>`;
   let h = `${annBanner()}${pushCard()}${valuesBanner()}${meetCard()}<div class="row spread" style="margin-bottom:.4rem"><h1>Today</h1><span class="tag">${GROUP_NAME[a.group]}</span></div>
   <p class="muted">Week ${w} · ${PHASES[plan.ph].name}${plan.taper ? " · Championship week" : ""} · ${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
   <div class="card">${checkedToday(a.id) ? `<p class="checked" style="margin:0">Checked in for today.</p>` : `<button class="btn big" type="button" id="checkin">Check in</button>`}</div>
@@ -1715,6 +1759,7 @@ document.addEventListener("click", async e => {
     }
     return;
   }
+  if (t.id === "md-workout") { showWorkoutAnyway = true; render(); return; }
   if (t.id === "sm-add" || t.dataset.smrm !== undefined || t.id === "sm-save") {
     readSched();
     if (t.id === "sm-add") { if (schedEdit.length >= 40) return toast("That’s the most meets the schedule holds."); const last = schedEdit[schedEdit.length - 1]; schedEdit.push({ date: last && last.date ? (() => { const d = new Date(last.date + "T12:00:00"); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); })() : "", name: "", location: "", champ: false }); renderKeep(); const ins = document.querySelectorAll('[data-f="name"]'); if (ins.length) ins[ins.length - 1].focus(); return; }
@@ -1894,6 +1939,15 @@ document.addEventListener("input", e => {
   if (TEAM_FIELDS[t.id]) { C.settings[TEAM_FIELDS[t.id]] = t.value; applyTeam(); }
 });
 document.addEventListener("change", async e => {
+  { const t = e.target;
+  if (t.dataset && t.dataset.mdk) {
+    const k = t.dataset.mdk, i = Number(t.dataset.mdi), s = new Set(lsList(k));
+    t.checked ? s.add(i) : s.delete(i); LS.set(k, JSON.stringify([...s]));
+    const ul = t.closest("ul"), c = ul && ul.nextElementSibling; if (c) c.textContent = `${s.size} of ${ul.querySelectorAll("input").length} done`;
+    if (s.size === ul.querySelectorAll("input").length && navigator.vibrate) navigator.vibrate(30);
+    return;
+  }
+  }
   const t = e.target;
   if (t.id === "mx-method" || t.id === "mx-lift") { t.dispatchEvent(new Event("input", { bubbles: true })); return; }
   if (t.id === "jt-event" || t.id === "jt-grp") {
