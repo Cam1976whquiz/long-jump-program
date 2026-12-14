@@ -46,6 +46,11 @@ button, input, select { font: inherit; color: inherit; }
 header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--accent); color: var(--on-accent); border-bottom: 4px solid var(--primary); padding: .7rem 1rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; }
 header.top .brand { grid-column: 2; text-align: center; }
 header.top .who { grid-column: 3; justify-self: end; max-width: 100%; }
+.aptbl { width: auto; margin: .2rem 0; }
+.aptbl th, .aptbl td { padding: .3rem 0; border: 0; text-align: left; vertical-align: top; }
+.apform { display: grid; gap: .55rem; margin: .5rem 0 .4rem; }
+.apsec { border-top: 1px solid var(--line, #d9dde3); padding: .5rem 0; }
+.apsec > summary { cursor: pointer; font-weight: 700; padding: .3rem 0; }
 .card.meetday { background: #000; color: #fff; border-top: 4px solid var(--primary); }
 .card.meetday .tag { background: var(--primary); color: #fff; }
 .mdlist { list-style: none; margin: .4rem 0 0; padding: 0; }
@@ -398,6 +403,34 @@ const isTaper = () => !!C.settings.taper || !!champMeetThisWeek();
 const meetDay = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 function daysUntil(d) { return Math.round((new Date(d + "T12:00:00") - new Date(today() + "T12:00:00")) / 86400000); }
 const untilText = n => n === 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`;
+// ---------- Approach cards ----------
+const AP_FIELDS = {
+  LJ: [["steps", "Steps", "number", "e.g. 16"], ["foot", "Takeoff foot", "foot"], ["start_mark", "Start mark", "text", "e.g. 98′ 6″ from the board"], ["check_mark", "Check mark", "text", "e.g. 4 steps out, 32′ from the board"], ["notes", "Notes", "text", "e.g. Move back 6″ into a headwind"]],
+  HJ: [["steps", "Steps", "number", "e.g. 10"], ["foot", "Takeoff foot", "foot"], ["start_mark", "Start mark", "text", "e.g. 58′ back from the bar"], ["out_mark", "Distance out", "text", "e.g. 12′ out from the standard"], ["curve_mark", "Curve starts", "text", "e.g. 5 steps in, 26′ from the bar"], ["takeoff_spot", "Takeoff spot", "text", "e.g. 3′ out from the near standard"], ["notes", "Notes", "text", "e.g. Stay tall through the curve"]]
+};
+const AP_NAME = { LJ: "Long jump", HJ: "High jump" };
+const apEvents = a => a.group === "LJ" ? ["LJ"] : a.group === "HJ" ? ["HJ"] : a.group === "Both" ? ["LJ", "HJ"] : [];
+const apOf = (id, ev) => (C.approach || []).find(r => r.athlete_id === id && r.event === ev);
+function apForm(id, ev) {
+  const r = apOf(id, ev) || {};
+  return `<div class="apform" data-apfor="${id}-${ev}">${AP_FIELDS[ev].map(([k, label, type, ph]) => type === "foot"
+      ? `<label>${label}<select data-apk="${k}"><option value="">—</option><option value="L" ${r.foot === "L" ? "selected" : ""}>Left</option><option value="R" ${r.foot === "R" ? "selected" : ""}>Right</option></select></label>`
+      : `<label>${label}<input data-apk="${k}" type="${type}" ${type === "number" ? 'inputmode="numeric" min="1" max="30"' : 'maxlength="' + (k === "notes" ? 200 : 40) + '"'} value="${esc(r[k] == null ? "" : r[k])}" placeholder="${esc(ph)}"></label>`).join("")}</div>
+    <p class="err" id="aperr-${id}-${ev}"></p><button class="btn" type="button" data-apsave="${id}" data-apev="${ev}">Save ${AP_NAME[ev].toLowerCase()} marks</button>
+    ${r.updated_at ? `<p class="muted small" style="margin:.4rem 0 0">Last updated ${new Date(r.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} by ${r.updated_by === "coach" ? "Coach" : "the athlete"}</p>` : ""}`;
+}
+function apSummary(r, ev) {
+  if (!r) return `<p class="muted" style="margin:.2rem 0">No marks saved yet.</p>`;
+  const rows = AP_FIELDS[ev].filter(([k]) => r[k] != null && r[k] !== "").map(([k, label]) => `<tr><th scope="row" style="font-weight:600;white-space:nowrap;padding-right:.8rem">${label}</th><td>${k === "foot" ? (r.foot === "L" ? "Left" : "Right") : esc(r[k])}</td></tr>`).join("");
+  return rows ? `<table class="aptbl"><tbody>${rows}</tbody></table>` : `<p class="muted" style="margin:.2rem 0">No marks saved yet.</p>`;
+}
+function myApproachCard(a, mode) {
+  const evs = apEvents(a); if (!evs.length) return "";
+  if (!C.approach) return mode === "edit" ? `<div class="card"><h3>My approach</h3><p class="muted">Approach cards aren’t set up yet. Ask your coach.</p></div>` : "";
+  if (mode === "meet") return `<div class="card"><h3>My approach marks</h3>${evs.map(ev => `${evs.length > 1 ? `<h4 style="margin:.6rem 0 .2rem">${AP_NAME[ev]}</h4>` : ""}${apSummary(apOf(a.id, ev), ev)}`).join("")}<p class="note" style="margin-top:.5rem">Check your marks on the runway before your first jump.</p></div>`;
+  return `<div class="card" id="mymarks"><h3>My approach</h3><p class="note">Save your marks so you have them at every meet. Your coach can see and fix them too.</p>
+    ${evs.map(ev => `<details class="apsec"${evs.length === 1 ? " open" : ""}><summary>${AP_NAME[ev]}</summary>${apForm(a.id, ev)}</details>`).join("")}</div>`;
+}
 // ---------- Meet day ----------
 const BAG = ["Spikes and spike wrench", "Uniform", "Warm-ups or sweats", "Water and a snack", "Tape or a marker for your marks (jumpers)"];
 const MEET_WARMUP = {
@@ -421,7 +454,8 @@ function meetDayView(a, m) {
       ${others.length ? `<div class="small" style="opacity:.85;margin-top:.3rem">Also today: ${others.map(x => esc(x.name)).join(", ")}</div>` : ""}
       <p style="margin:.7rem 0 0;font-weight:600">No lifting today. Warm up, trust your training, and compete.</p></div>
     <div class="card"><h3>Before you leave</h3>${checkList(BAG, `jl-bag-${a.id}-${m.date}`, "bag")}</div>
-    <div class="card"><h3>${GROUP_NAME[a.group]} warm-up</h3><p class="note">Tap each step as you do it. Start about 45 minutes before your event.</p>${checkList(wu, `jl-wu-${a.id}-${m.date}`, "wu")}</div>`;
+    <div class="card"><h3>${GROUP_NAME[a.group]} warm-up</h3><p class="note">Tap each step as you do it. Start about 45 minutes before your event.</p>${checkList(wu, `jl-wu-${a.id}-${m.date}`, "wu")}</div>
+    ${myApproachCard(a, "meet")}`;
 }
 function meetCard() {
   const m = nextMeet(); if (!m) return "";
@@ -560,7 +594,8 @@ let myId = LS.get("jl-me");
 let day = LS.get("jl-day") || defaultDay();
 let tab = "today";
 let showWorkoutAnyway = false; // on a meet day, the athlete asked to see the normal workout
-let schedEdit = null; // coach's meet schedule being edited
+let schedEdit = null;
+let apPick = null; // athlete whose approach card the coach is editing // coach's meet schedule being edited
 let board = { metric: "squat", group: "all", grade: "all" };
 let refreshedAt = null;
 let fix = { who: "all", kind: "all", open: false };
@@ -630,6 +665,8 @@ async function refresh() {
   C.roster = r.data.map(toAthlete);
   C.checkins = ch.data; C.jumps = j.data; C.tests = t.data;
   C.meets = mt.error ? [] : mt.data; if (mt.error) console.warn("Meet results not set up yet", mt.error);
+  const ap = await db.from("jl_approach").select("*");
+  C.approach = ap.error ? null : ap.data;
   if (myId && !me()) { myId = null; LS.set("jl-me", null); }
   if (myId) {
     const s = await since(db.from("jl_sets").select("*").eq("athlete_id", myId), "log_date").order("created_at", { ascending: false }).limit(80);
@@ -935,6 +972,7 @@ function viewJumps() {
     <div class="grid2"><label>Feet<input type="number" id="hjft" inputmode="numeric" min="3" max="8"></label><label>Inches<input type="number" id="hjin" inputmode="decimal" min="0" max="11.75" step="0.25"></label></div>
     <div class="attempts" style="margin:.7rem 0" role="group" aria-label="Attempts">${[0, 1, 2].map(i => `<button type="button" data-att="${i}" data-v="" aria-label="Attempt ${i + 1}">${i + 1}</button>`).join("")}</div>
     <p class="err" id="hjerr"></p><button class="btn" type="button" id="hjsave">Save height</button></div>` : ""}
+  ${myApproachCard(a, "edit")}
   <div class="card"><h3>Plyos & sprints</h3>
     <div class="grid2"><label>Plyo contacts<input type="number" id="contacts" inputmode="numeric" min="0" max="300"></label>
     <label>Sprint<select id="sprintd"><option>10 m</option><option>20 m fly</option><option>30 m</option></select></label></div>
@@ -1469,6 +1507,18 @@ function viewCoach() {
       : `<p class="muted" style="margin:0 0 .6rem">Get the announcements on this phone too, even when the app is closed. You don’t need to pick an athlete.</p><button class="btn" type="button" id="push-on">Turn on notifications</button>`;
     return `<div class="card"><h2 style="margin-top:0">Notifications on this phone</h2>${msg}</div>`;
   };
+  B.approach = () => {
+    if (!C.approach) return `<details class="card"><summary>Approach cards</summary><p class="muted">To use approach cards, run <strong>approach-cards-update.sql</strong> in Supabase (SQL Editor → New query → Run), then tap Refresh.</p></details>`;
+    const jumpers = C.roster.filter(a => apEvents(a).length);
+    const pick = jumpers.find(a => a.id === apPick) || null;
+    const cell = (a, ev) => { if (!apEvents(a).includes(ev)) return `<td class="muted">—</td>`; const r = apOf(a.id, ev); return `<td>${r ? [r.steps ? r.steps + " steps" : "", r.start_mark ? "start " + esc(r.start_mark) : ""].filter(Boolean).join(", ") || "Saved" : `<span class="muted">Not set</span>`}</td>`; };
+    return `<details class="card" id="apbox"><summary>Approach cards (${(C.approach || []).length})</summary>
+      <p class="note">Each jumper’s marks. Athletes enter their own on the Jumps tab; you can fix them here.</p>
+      ${jumpers.length ? `<div class="scroll"><table class="sticky1"><thead><tr><th>Athlete</th><th>Long jump</th><th>High jump</th></tr></thead><tbody>
+      ${jumpers.map(a => `<tr><td>${esc(a.name)}<br><button class="btn ghost small" type="button" data-appick="${a.id}" style="margin-top:.3rem">${a.id === apPick ? "Close" : "Edit"}</button></td>${cell(a, "LJ")}${cell(a, "HJ")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted">Add long jumpers or high jumpers to the roster first.</p>`}
+      ${pick ? `<div style="margin-top:1rem;border-top:1px solid var(--line, #d9dde3);padding-top:.8rem"><h3 style="margin:0 0 .4rem">${esc(pick.name)}</h3>
+        ${apEvents(pick).map(ev => `<h4 style="margin:.7rem 0 .3rem">${AP_NAME[ev]}</h4>${apForm(pick.id, ev)}`).join("")}</div>` : ""}</details>`;
+  };
   B.sched = () => {
     if (!("meets" in C.settings)) return `<details class="card"><summary>Meet schedule</summary><p class="muted">To use the meet schedule, run <strong>meet-schedule-update.sql</strong> in Supabase (SQL Editor → New query → Run), then tap Refresh.</p></details>`;
     if (!schedEdit) schedEdit = meetList().map(m => ({ ...m }));
@@ -1516,7 +1566,7 @@ function viewCoach() {
     ${nextMeet() ? `<p class="note" style="margin:.8rem 0 0"><strong>Next meet:</strong> ${esc(nextMeet().name)}, ${meetDay(nextMeet().date)} (${untilText(daysUntil(nextMeet().date)).toLowerCase()})</p>` : ""}
     ${!C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Start here:</strong> add your athletes in Team → Roster.</p>` : ""}
     ${C.roster.length ? `<p class="note" style="margin:.8rem 0 0"><strong>Not checked in yet:</strong> ${missing.length ? missing.map(a => esc(a.name)).join(", ") : "everyone’s here."}</p>` : ""}</div>`;
-  const TABS_C = { today: ["glance", "ann", "pushlist", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "speed", "roster"], settings: ["notify", "coaches", "sched", "season", "workouts", "values", "look", "newseason", "export"] };
+  const TABS_C = { today: ["glance", "ann", "pushlist", "att", "rules"], enter: ["times", "jumpstests", "meets", "maxes", "fix"], team: ["weights", "jumpboard", "approach", "speed", "roster"], settings: ["notify", "coaches", "sched", "season", "workouts", "values", "look", "newseason", "export"] };
   if (!TABS_C[coachTab]) coachTab = "today";
   return `<div class="row spread"><h1>Coach view</h1><div class="row"><span class="muted small">${refreshedAt ? "Updated " + refreshedAt : ""}</span><button class="btn ghost" type="button" id="refresh">Refresh</button><button class="btn ghost" type="button" id="csignout">Sign out</button></div></div>
   <p class="muted">Week ${seasonWeek()} · ${PHASES[phaseOf(seasonWeek())].name}${isTaper() && phaseOf(seasonWeek()) === "in" ? " · Championship week" : ""}</p>
@@ -1762,6 +1812,18 @@ document.addEventListener("click", async e => {
       err("nserr", "Something didn’t save. Make sure you ran the seasons update in Supabase, then check the roster and try again.");
     }
     return;
+  }
+  if (t.dataset.appick) { apPick = apPick === t.dataset.appick ? null : t.dataset.appick; renderKeep(); return; }
+  if (t.dataset.apsave) {
+    const id = t.dataset.apsave, ev = t.dataset.apev, box = document.querySelector(`[data-apfor="${id}-${ev}"]`), err = document.getElementById(`aperr-${id}-${ev}`);
+    const row = { athlete_id: id, event: ev, updated_by: isCoach && tab === "coach" ? "coach" : "athlete", updated_at: new Date().toISOString() };
+    for (const el of box.querySelectorAll("[data-apk]")) { const v = el.value.trim(); row[el.dataset.apk] = v === "" ? null : v; }
+    if (row.steps != null) { const n = Number(row.steps); if (!Number.isInteger(n) || n < 1 || n > 30) { err.textContent = "Steps should be a whole number from 1 to 30."; return; } row.steps = n; }
+    err.textContent = ""; t.disabled = true;
+    const { error } = await db.from("jl_approach").upsert(row, { onConflict: "athlete_id,event" }); t.disabled = false;
+    if (error) return failed(error);
+    C.approach = (C.approach || []).filter(r => !(r.athlete_id === id && r.event === ev)).concat([row]);
+    viewDirty = false; renderKeep(); return toast(`${AP_NAME[ev]} marks saved`);
   }
   if (t.id === "md-workout") { showWorkoutAnyway = true; render(); return; }
   if (t.id === "sm-add" || t.dataset.smrm !== undefined || t.id === "sm-save") {
