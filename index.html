@@ -1483,7 +1483,11 @@ function viewCoach() {
           <button class="btn ghost small" type="button" data-smrm="${i}">Remove</button></div>
         ${past(m) ? `<div class="muted small">Already happened</div>` : ""}</div>`).join("") : `<p class="muted">No meets yet.</p>`}
       <div class="row" style="gap:.5rem;margin-top:.7rem;flex-wrap:wrap"><button class="btn ghost" type="button" id="sm-add">+ Add a meet</button><button class="btn" type="button" id="sm-save">Save schedule</button></div>
-      <p class="note">Past meets stay on the list in gray, so you can see the whole season.</p></details>`;
+      <p class="note">Past meets stay on the list in gray, so you can see the whole season.</p>
+      <h3 style="margin:1rem 0 .3rem">Night-before reminder</h3>
+      ${"reminders_on" in C.settings ? `<label style="display:flex;grid-template-columns:none;align-items:flex-start;gap:.5rem;font-weight:600"><input type="checkbox" id="sm-remind" style="width:auto;margin-top:.2rem" ${C.settings.reminders_on ? "checked" : ""}> Send a phone notification around 6–7 PM the evening before each meet</label>
+      <p class="note">It goes to every phone with notifications on. Example: “${esc((nextMeet() || { name: "Marlow Invitational" }).name)} is tomorrow. Pack your bag tonight: spikes, uniform, water. Your meet-day warm-up will be in the app.”</p>`
+      : `<p class="muted">To send automatic reminders, run <strong>meet-reminders-update.sql</strong> in Supabase and add <strong>CRON_SECRET</strong> in Vercel, then tap Refresh.</p>`}</details>`;
   };
   B.coaches = () => {
     if (!C.coaches) return `<details class="card"><summary>Coaches</summary><p class="muted">To manage coaches here, run <strong>coaches-update.sql</strong> in Supabase (SQL Editor → New query → Run), then tap Refresh.</p></details>`;
@@ -1949,6 +1953,11 @@ document.addEventListener("change", async e => {
   }
   }
   const t = e.target;
+  if (t.id === "sm-remind") {
+    const v = t.checked; const { error } = await db.from("jl_settings").update({ reminders_on: v }).eq("id", 1);
+    if (error) { t.checked = !v; return failed(error); }
+    C.settings.reminders_on = v; return toast(v ? "Night-before reminders are on" : "Night-before reminders are off");
+  }
   if (t.id === "mx-method" || t.id === "mx-lift") { t.dispatchEvent(new Event("input", { bubbles: true })); return; }
   if (t.id === "jt-event" || t.id === "jt-grp") {
     const typed = [...document.querySelectorAll("[data-jtft],[data-jtin],[data-jtv]")].some(i => i.value !== "");
